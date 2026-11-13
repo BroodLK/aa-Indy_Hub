@@ -34,6 +34,43 @@ TARGET_LOCATIONS = {
 CAPITAL_GROUP_IDS = {30, 485, 513, 547, 659, 883}
 MIN_CONTRACT_PRICE = Decimal("500000000")
 SCAN_STATE_TIMEOUT = 7 * 24 * 60 * 60
+# Minimum number of non-hull item rows per hull for a contract to count as
+# fitted. Fitted modules show up as one row each.
+ITEMS_PER_HULL = 5
+
+
+def _fit_label(hull_count: int, item_count: int) -> str:
+    if item_count <= 0:
+        return "Unfit"
+    if item_count >= max(1, hull_count) * ITEMS_PER_HULL:
+        return "Likely Fit"
+    return "Likely Partially Fit"
+
+
+def _format_ship_count(name: str, count: int) -> str:
+    return f"{name} (x{count})" if count > 1 else name
+
+
+def _primary_ship(ship_counts: dict, capital_ships: list) -> str:
+    if capital_ships:
+        return capital_ships[0]
+    # max() keeps the first-seen entry on ties (dicts preserve insertion order).
+    return max(ship_counts, key=lambda name: ship_counts[name])
+
+
+def _ship_label(ship_counts: dict, primary: str) -> str:
+    if len(ship_counts) == 1:
+        return _format_ship_count(primary, ship_counts[primary])
+    total = sum(ship_counts.values())
+    others = total - ship_counts[primary]
+    return f"{primary} +{others} more ({total} hulls)"
+
+
+def _ship_contents(ship_counts: dict, primary: str) -> list:
+    if len(ship_counts) <= 1:
+        return []
+    ordered = [primary] + [name for name in ship_counts if name != primary]
+    return [_format_ship_count(name, ship_counts[name]) for name in ordered]
 
 
 def _format_isk(value: Decimal) -> str:
@@ -298,7 +335,7 @@ def scan_public_contracts(
                         else "Unknown"
                     )
 
-                ships = []
+                ship_counts = {}
                 capital_ships = []
                 non_ship_item_count = 0
                 for item in page_items[cid]:
@@ -320,26 +357,27 @@ def scan_public_contracts(
                         _value(group_cache[group_id], "category_id") == 6
                         or group_id in CAPITAL_GROUP_IDS
                     ):
-                        ships.append(name)
+                        try:
+                            quantity = max(1, int(_value(item, "quantity") or 1))
+                        except (TypeError, ValueError):
+                            quantity = 1
+                        ship_counts[name] = ship_counts.get(name, 0) + quantity
                         if group_id in CAPITAL_GROUP_IDS:
                             capital_ships.append(name)
-                        diagnostics["ship_hulls"] += 1
+                        diagnostics["ship_hulls"] += quantity
                     else:
                         non_ship_item_count += 1
-                if ships:
+                if ship_counts:
                     contract_price = Decimal(
                         str(_value(contract, "price") or 0)
                     ) + Decimal(str(_value(contract, "reward") or 0))
                     if contract_price < MIN_CONTRACT_PRICE:
                         continue
-                    ships = list(dict.fromkeys(ships))
-                    capital_ships = list(dict.fromkeys(capital_ships))
-                    primary_ship = capital_ships[0] if capital_ships else ships[0]
-                    ship_label = primary_ship
-                    nested_ships = [ship for ship in ships if ship != primary_ship]
-                    fit_label = (
-                        "Likely Fit" if non_ship_item_count > 5 else "Likely Unfit"
-                    )
+                    total_hulls = sum(ship_counts.values())
+                    primary_ship = _primary_ship(ship_counts, capital_ships)
+                    ship_label = _ship_label(ship_counts, primary_ship)
+                    nested_ships = _ship_contents(ship_counts, primary_ship)
+                    fit_label = _fit_label(total_hulls, non_ship_item_count)
                     result_rows.append(
                         {
                             "contract_id": cid,
@@ -352,6 +390,7 @@ def scan_public_contracts(
                             "price": contract_price,
                             "text": f"{ship_label} - {_format_isk(contract_price)} - {label_system} - {fit_label}",
                             "contents": nested_ships,
+                            "hull_count": total_hulls,
                             "is_new": cid not in previous_by_id,
                         }
                     )
