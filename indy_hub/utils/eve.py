@@ -232,6 +232,7 @@ def get_type_name(type_id: int | None) -> str:
 
     # Try looking up in eveuniverse EveType
     try:
+        # Third Party
         from eveuniverse.models import EveType
 
         eve_type = EveType.objects.filter(id=type_id).only("name").first()
@@ -314,12 +315,11 @@ def get_type_volume(type_id: int | None) -> float:
             pass
 
     try:
+        # Third Party
         from eveuniverse.models import EveType
 
         eve_item = (
-            EveType.objects.filter(id=tid)
-            .values("packaged_volume", "volume")
-            .first()
+            EveType.objects.filter(id=tid).values("packaged_volume", "volume").first()
         )
         if eve_item:
             pkg_vol = eve_item.get("packaged_volume")
@@ -462,6 +462,7 @@ def batch_cache_type_names(type_ids: Iterable[int]) -> Mapping[int, str]:
     missing = ids - result.keys()
     if missing:
         try:
+            # Third Party
             from eveuniverse.models import EveType
 
             for eve_type in EveType.objects.filter(id__in=missing).only("id", "name"):

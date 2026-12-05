@@ -1,9 +1,17 @@
+# Django
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 
+# Alliance Auth
 from allianceauth.authentication.models import CharacterOwnership
-from allianceauth.eveonline.models import EveAllianceInfo, EveCharacter, EveCorporationInfo
+from allianceauth.eveonline.models import (
+    EveAllianceInfo,
+    EveCharacter,
+    EveCorporationInfo,
+)
+
+# AA Example App
 from indy_hub.models import Blueprint, CachedCorporationAsset, CachedStructureName
 from indy_hub.services.industry_environment import (
     _get_user_alliance_corporation_ids,

@@ -2332,6 +2332,7 @@ def _resolve_type_ids_for_sell_estimate_texts(
 
     # 1. Try eve_sde ItemType
     try:
+        # Alliance Auth (External Libs)
         from eve_sde.models import ItemType
 
         exact_rows = (
@@ -2375,9 +2376,12 @@ def _resolve_type_ids_for_sell_estimate_texts(
         pass
 
     # 2. Try eveuniverse EveType
-    unresolved_keys = {key for key in candidate_keys if key not in resolved_candidate_map}
+    unresolved_keys = {
+        key for key in candidate_keys if key not in resolved_candidate_map
+    }
     if unresolved_keys:
         try:
+            # Third Party
             from eveuniverse.models import EveType
 
             exact_rows = (
@@ -2389,7 +2393,9 @@ def _resolve_type_ids_for_sell_estimate_texts(
                 if raw_lookup_key not in resolved_candidate_map:
                     resolved_candidate_map[str(raw_lookup_key)] = int(raw_type_id)
 
-            unresolved_keys = {key for key in candidate_keys if key not in resolved_candidate_map}
+            unresolved_keys = {
+                key for key in candidate_keys if key not in resolved_candidate_map
+            }
             if unresolved_keys:
                 normalized_rows = (
                     EveType.objects.annotate(
@@ -2419,7 +2425,9 @@ def _resolve_type_ids_for_sell_estimate_texts(
             pass
 
     # 3. Try Blueprint model
-    unresolved_keys = {key for key in candidate_keys if key not in resolved_candidate_map}
+    unresolved_keys = {
+        key for key in candidate_keys if key not in resolved_candidate_map
+    }
     if unresolved_keys:
         try:
             from ..models import Blueprint
@@ -2437,9 +2445,12 @@ def _resolve_type_ids_for_sell_estimate_texts(
             pass
 
     # 4. Try raw SQL on eve_sde_itemtype / eveuniverse_evetype
-    unresolved_keys = {key for key in candidate_keys if key not in resolved_candidate_map}
+    unresolved_keys = {
+        key for key in candidate_keys if key not in resolved_candidate_map
+    }
     if unresolved_keys:
         try:
+            # Django
             from django.db import connection
 
             with connection.cursor() as cursor:
@@ -2450,11 +2461,15 @@ def _resolve_type_ids_for_sell_estimate_texts(
                     )
                     for raw_type_id, raw_lookup_key in cursor.fetchall():
                         if raw_lookup_key not in resolved_candidate_map:
-                            resolved_candidate_map[str(raw_lookup_key)] = int(raw_type_id)
+                            resolved_candidate_map[str(raw_lookup_key)] = int(
+                                raw_type_id
+                            )
                 except Exception:
                     pass
 
-                unresolved_keys = {key for key in candidate_keys if key not in resolved_candidate_map}
+                unresolved_keys = {
+                    key for key in candidate_keys if key not in resolved_candidate_map
+                }
                 if unresolved_keys:
                     try:
                         cursor.execute(
@@ -2463,7 +2478,9 @@ def _resolve_type_ids_for_sell_estimate_texts(
                         )
                         for raw_type_id, raw_lookup_key in cursor.fetchall():
                             if raw_lookup_key not in resolved_candidate_map:
-                                resolved_candidate_map[str(raw_lookup_key)] = int(raw_type_id)
+                                resolved_candidate_map[str(raw_lookup_key)] = int(
+                                    raw_type_id
+                                )
                     except Exception:
                         pass
         except Exception:
@@ -2520,7 +2537,9 @@ def _parse_sell_estimate_input(raw_text: str) -> tuple[list[dict[str, int]], lis
             else:
                 item_part = tab_parts[0]
                 for quantity_candidate in tab_parts[1:]:
-                    quantity = _parse_sell_estimate_positive_quantity(quantity_candidate)
+                    quantity = _parse_sell_estimate_positive_quantity(
+                        quantity_candidate
+                    )
                     if quantity is not None:
                         break
 
@@ -2533,14 +2552,20 @@ def _parse_sell_estimate_input(raw_text: str) -> tuple[list[dict[str, int]], lis
 
         if not item_part or quantity is None:
             # e.g. "Tritanium (500000)" or "Tritanium (500,000 units)"
-            match = re.match(r"^(.*\S)\s*\(([0-9][0-9\s,._']*)\s*(?:units?)?\)$", normalized_line, re.I)
+            match = re.match(
+                r"^(.*\S)\s*\(([0-9][0-9\s,._']*)\s*(?:units?)?\)$",
+                normalized_line,
+                re.I,
+            )
             if match:
                 item_part = str(match.group(1) or "").strip()
                 quantity = _parse_sell_estimate_positive_quantity(match.group(2))
 
         if not item_part or quantity is None:
             # e.g. "[Tritanium, 500000]" or "Tritanium, 500000"
-            match = re.match(r"^\[?(.*?)[,;]\s*([0-9][0-9\s,._']*)\]?$", normalized_line)
+            match = re.match(
+                r"^\[?(.*?)[,;]\s*([0-9][0-9\s,._']*)\]?$", normalized_line
+            )
             if match:
                 item_part = str(match.group(1) or "").strip()
                 quantity = _parse_sell_estimate_positive_quantity(match.group(2))

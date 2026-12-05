@@ -26,6 +26,7 @@ from indy_hub.services.providers import esi_provider
 from ..app_settings import ROLE_SNAPSHOT_STALE_HOURS
 from ..decorators import indy_hub_permission_required, tokens_required
 from ..models import (
+    CachedCorporationAsset,
     CapitalShipOrder,
     CharacterRoles,
     MaterialExchangeConfig,
@@ -1362,7 +1363,9 @@ def _find_director_character(user, corp_id):
         return None
 
     logger.debug(
-        "Looking for DIRECTOR character in corp %s for user %s", corp_id, getattr(user, "username", "")
+        "Looking for DIRECTOR character in corp %s for user %s",
+        corp_id,
+        getattr(user, "username", ""),
     )
 
     def _coerce_list(value: object) -> list[str]:
@@ -1425,7 +1428,9 @@ def _find_director_character(user, corp_id):
                 character_id = int(token.character_id)
                 try:
                     char = EveCharacter.objects.get(character_id=character_id)
-                    char_corp_id = int(char.corporation_id) if char.corporation_id else None
+                    char_corp_id = (
+                        int(char.corporation_id) if char.corporation_id else None
+                    )
                     if char_corp_id != corp_id:
                         continue
                 except EveCharacter.DoesNotExist:
@@ -1439,10 +1444,9 @@ def _find_director_character(user, corp_id):
 
     # 2. Try any valid token belonging to the corporation across the instance
     try:
-        corp_tokens = (
-            Token.objects.filter(character__corporation_id=corp_id)
-            .require_valid()
-        )
+        corp_tokens = Token.objects.filter(
+            character__corporation_id=corp_id
+        ).require_valid()
         for token in corp_tokens:
             character_id = int(token.character_id)
             corp_roles = _load_roles(character_id)
@@ -1462,7 +1466,9 @@ def _find_director_character(user, corp_id):
         if assets_token:
             return int(assets_token.character_id)
     except Exception as exc:
-        logger.debug("Error checking instance tokens for assets scope fallback: %s", exc)
+        logger.debug(
+            "Error checking instance tokens for assets scope fallback: %s", exc
+        )
 
     return None
 
@@ -1699,7 +1705,9 @@ def _get_user_corporations(user):
             if token.character_id:
                 character_ids.add(int(token.character_id))
     except Exception:
-        logger.warning("Failed to list tokens for user %s", getattr(user, "username", ""))
+        logger.warning(
+            "Failed to list tokens for user %s", getattr(user, "username", "")
+        )
 
     for char_id in character_ids:
         try:
@@ -1939,6 +1947,7 @@ def _get_industry_market_group_ids() -> set[int]:
     try:
         # Alliance Auth (External Libs)
         from eve_sde.models import ItemType
+
         from ..utils.eve import get_itemtype_market_group_field_name
 
         field = get_itemtype_market_group_field_name()
@@ -1970,6 +1979,7 @@ def _get_itemtype_market_group_name_rows():
     try:
         # Alliance Auth (External Libs)
         from eve_sde.models import ItemType
+
         from ..utils.eve import get_itemtype_market_group_field_name
 
         field = get_itemtype_market_group_field_name()

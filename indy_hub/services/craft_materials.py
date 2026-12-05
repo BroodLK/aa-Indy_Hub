@@ -4,7 +4,6 @@ from __future__ import annotations
 
 # Standard Library
 from collections import deque
-from decimal import Decimal
 from math import ceil
 
 # Django
@@ -140,7 +139,9 @@ def build_multi_product_materials_tree(
 
     def cached_get_product_blueprint(product_type_id: int) -> tuple[int | None, int]:
         if product_type_id not in product_blueprint_cache:
-            product_blueprint_cache[product_type_id] = get_product_blueprint(product_type_id)
+            product_blueprint_cache[product_type_id] = get_product_blueprint(
+                product_type_id
+            )
         return product_blueprint_cache[product_type_id]
 
     def cached_get_blueprint_materials(bp_type_id: int) -> list[tuple[int, str, int]]:
@@ -167,13 +168,10 @@ def build_multi_product_materials_tree(
         )
         prod_type_id, output_qty_per_run = cached_get_blueprint_product(bp_id)
         bp_name = (
-            item.get("blueprint_name")
-            or get_type_name(bp_id)
-            or f"Blueprint {bp_id}"
+            item.get("blueprint_name") or get_type_name(bp_id) or f"Blueprint {bp_id}"
         )
-        prod_name = (
-            item.get("product_name")
-            or (get_type_name(prod_type_id) if prod_type_id else bp_name)
+        prod_name = item.get("product_name") or (
+            get_type_name(prod_type_id) if prod_type_id else bp_name
         )
         final_product_qty = output_qty_per_run * runs
 
@@ -521,7 +519,9 @@ def build_multi_product_materials_tree(
         runs = prod["runs"]
         final_qty = prod["final_product_qty"]
 
-        unit_sale_price = resolve_item_price(prod_type_id, is_sale=True) if prod_type_id else 0.0
+        unit_sale_price = (
+            resolve_item_price(prod_type_id, is_sale=True) if prod_type_id else 0.0
+        )
         p_revenue = float(final_qty * unit_sale_price)
         p_cost = float(calculate_tree_leaf_cost(p_tree))
         p_profit = p_revenue - p_cost
@@ -614,7 +614,9 @@ def build_multi_product_materials_tree(
                         structure_bonus=structure_bonus,
                         rig_bonus=rig_bonus,
                     )
-                    sub_demands[s_mat_type_id] = sub_demands.get(s_mat_type_id, 0) + s_req
+                    sub_demands[s_mat_type_id] = (
+                        sub_demands.get(s_mat_type_id, 0) + s_req
+                    )
 
                 mat["sub_materials"] = build_consolidated_tree_nodes(
                     sub_demands,
@@ -648,14 +650,22 @@ def build_multi_product_materials_tree(
         },
         "type_id": primary_product["blueprint_type_id"],
         "bp_type_id": primary_product["blueprint_type_id"],
-        "num_runs": total_runs_count if len(normalized_products) > 1 else primary_product["runs"],
+        "num_runs": (
+            total_runs_count
+            if len(normalized_products) > 1
+            else primary_product["runs"]
+        ),
         "me": primary_product["me"],
         "te": primary_product["te"],
         "product_type_id": primary_product["product_type_id"],
         "output_qty_per_run": primary_product["output_qty_per_run"],
         "final_product_qty": (
             sum(p["final_product_qty"] for p in normalized_products)
-            if len(normalized_products) > 1 and all(p["product_type_id"] == primary_product["product_type_id"] for p in normalized_products)
+            if len(normalized_products) > 1
+            and all(
+                p["product_type_id"] == primary_product["product_type_id"]
+                for p in normalized_products
+            )
             else primary_product["final_product_qty"]
         ),
     }

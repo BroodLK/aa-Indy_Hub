@@ -218,9 +218,7 @@ def indy_hub_permission_required(permission_codename):
             if not request.user.has_perm(full_codename):
                 if request.headers.get("x-requested-with") == "XMLHttpRequest":
                     return JsonResponse({"error": "Permission denied."}, status=403)
-                messages.error(
-                    request, "You do not have the required permission."
-                )
+                messages.error(request, "You do not have the required permission.")
                 if request.user.has_perm("indy_hub.can_access_indy_hub"):
                     return redirect("indy_hub:index")
                 return redirect("authentication:dashboard")

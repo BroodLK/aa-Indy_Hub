@@ -836,17 +836,17 @@
         state.pilots.forEach((p, index) => {
             const item = document.createElement('div');
             item.className = 'list-group-item d-flex align-items-center justify-content-between p-2';
-            
-            const altsBadge = p.alts && p.alts.length > 0 
+
+            const altsBadge = p.alts && p.alts.length > 0
                 ? `<div class="small text-muted mt-1"><i class="fas fa-link me-1"></i>{% trans "Alts in fleet:" %} ${p.alts.map(a => `<span class="badge bg-secondary me-1">${a}</span>`).join('')}</div>`
                 : '';
 
-            const registeredBadge = p.is_registered 
-                ? '<span class="badge bg-success-subtle text-success ms-2"><i class="fas fa-check-circle me-1"></i>{% trans "Auth" %}</span>' 
+            const registeredBadge = p.is_registered
+                ? '<span class="badge bg-success-subtle text-success ms-2"><i class="fas fa-check-circle me-1"></i>{% trans "Auth" %}</span>'
                 : '<span class="badge bg-secondary-subtle text-secondary ms-2">{% trans "External" %}</span>';
 
             const isBm = (p.id === state.bagManPilotId);
-            const bagManBadge = isBm 
+            const bagManBadge = isBm
                 ? '<span class="badge bagman-badge ms-2"><i class="fas fa-coins me-1"></i>{% trans "Bag Man" %}</span>'
                 : '';
 
@@ -1037,7 +1037,7 @@
                     <div>
                         <div class="fw-bold fs-6">${item.name} <span class="badge bg-secondary ms-1">x${item.quantity.toLocaleString()}</span></div>
                         <div class="small text-muted">
-                            {% trans "Unit:" %} ${formatIsk(item.chosen_unit_price)} | 
+                            {% trans "Unit:" %} ${formatIsk(item.chosen_unit_price)} |
                             {% trans "Total:" %} <span class="text-success">${formatIsk(item.total_value)}</span>
                         </div>
                     </div>
@@ -1185,7 +1185,7 @@
                 // Try matching to fleet pilot
                 let matchedPilot = state.pilots.find(p => p.name.toLowerCase() === (km.victim_name || '').toLowerCase());
                 km.assigned_pilot_id = matchedPilot ? matchedPilot.id : (state.pilots[0] ? state.pilots[0].id : null);
-                
+
                 state.killmails.push(km);
                 input.value = '';
                 renderKillmailsTable();
@@ -1258,8 +1258,8 @@
         state.killmails.forEach((km, index) => {
             totalLoss += km.loss_value;
             const tr = document.createElement('tr');
-            
-            let pilotOptions = state.pilots.map(p => 
+
+            let pilotOptions = state.pilots.map(p =>
                 `<option value="${p.id}" ${p.id === km.assigned_pilot_id ? 'selected' : ''}>${p.name}</option>`
             ).join('');
 
@@ -1341,7 +1341,7 @@
 
         state.lootItems.forEach((item, index) => {
             const tr = document.createElement('tr');
-            
+
             let pilotOptions = '<option value="">{% trans "None (Liquidate / Distribute ISK)" %}</option>';
             state.pilots.forEach(p => {
                 pilotOptions += `<option value="${p.id}" ${p.id === item.kept_by_pilot_id ? 'selected' : ''}>${p.name}</option>`;
@@ -1457,7 +1457,7 @@
 
         data.pilots.forEach(p => {
             const tr = document.createElement('tr');
-            
+
             let statusBadge = '';
             let balanceHtml = '';
 
@@ -1490,8 +1490,8 @@
             }
 
             const altsText = p.alts && p.alts.length > 0 ? `<div class="small text-muted"><i class="fas fa-link me-1"></i>${p.alts.map(escapeHtml).join(', ')}</div>` : '';
-            const bagManTag = p.is_bag_man 
-                ? '<span class="badge bagman-badge ms-2"><i class="fas fa-coins me-1"></i>{% trans "Bag Man" %}</span>' 
+            const bagManTag = p.is_bag_man
+                ? '<span class="badge bagman-badge ms-2"><i class="fas fa-coins me-1"></i>{% trans "Bag Man" %}</span>'
                 : '';
 
             tr.innerHTML = `
@@ -1532,8 +1532,8 @@
             data.transfers.forEach(t => {
                 const li = document.createElement('li');
                 li.className = 'list-group-item d-flex justify-content-between align-items-center px-0 py-2 flex-wrap gap-2';
-                const typeBadge = t.type === 'debt_collection' 
-                    ? '<span class="badge bg-warning text-dark me-2">{% trans "Debt Collection" %}</span>' 
+                const typeBadge = t.type === 'debt_collection'
+                    ? '<span class="badge bg-warning text-dark me-2">{% trans "Debt Collection" %}</span>'
                     : '<span class="badge bg-danger me-2">{% trans "Pay" %}</span>';
 
                 const amtCopyVal = (t.amount % 1 === 0) ? t.amount : Number(t.amount).toFixed(2);
@@ -1623,7 +1623,7 @@
         const text = document.getElementById(elementId).textContent;
         const btn = btnId ? document.getElementById(btnId) : null;
         const origHtml = btn ? btn.innerHTML : '';
-        
+
         navigator.clipboard.writeText(text).then(() => {
             if (btn) {
                 btn.innerHTML = '<i class="fas fa-check me-1"></i> {% trans "Copied!" %}';

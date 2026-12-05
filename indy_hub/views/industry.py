@@ -44,6 +44,7 @@ from ..models import (
     BlueprintCopyMessage,
     BlueprintCopyOffer,
     BlueprintCopyRequest,
+    CachedCharacterAsset,
     IndustryJob,
     IndustrySkillSnapshot,
     NotificationWebhook,
@@ -3366,8 +3367,11 @@ def craft_bp(request, type_id):
             bpc_source = {"token": "all", "item_ids": None, "rejected": True}
 
         try:
-            from allianceauth.authentication.models import CharacterOwnership
+            # Django
             from django.db.models import Q
+
+            # Alliance Auth
+            from allianceauth.authentication.models import CharacterOwnership
 
             user_char_ids = list(
                 CharacterOwnership.objects.filter(user=request.user).values_list(
@@ -4007,7 +4011,9 @@ def craft_bp(request, type_id):
         from .api import _collect_payload_type_ids
 
         all_product_type_ids = [product_type_id] if product_type_id else []
-        collected_type_ids = _collect_payload_type_ids(materials_tree, all_product_type_ids)
+        collected_type_ids = _collect_payload_type_ids(
+            materials_tree, all_product_type_ids
+        )
         price_estimates = capital_estimates_for_types(collected_type_ids)
 
         blueprint_payload = {

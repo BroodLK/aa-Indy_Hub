@@ -1910,13 +1910,18 @@ class ProductionSimulationProductModelTests(TestCase):
             runs=2,
         )
         self.assertIn("Dominix x2", str(product))
-        self.assertEqual(product.blueprint_icon_url, "https://images.evetech.net/types/645/bp?size=32")
+        self.assertEqual(
+            product.blueprint_icon_url,
+            "https://images.evetech.net/types/645/bp?size=32",
+        )
         self.assertIsNotNone(product.product_type_id)
         self.assertIsNotNone(product.product_icon_url)
 
         # Simulation with nullable blueprint_type_id uses first product for icon fallback
         self.assertIsNone(sim.blueprint_type_id)
-        self.assertEqual(sim.blueprint_icon_url, "https://images.evetech.net/types/645/bp?size=32")
+        self.assertEqual(
+            sim.blueprint_icon_url, "https://images.evetech.net/types/645/bp?size=32"
+        )
         self.assertEqual(sim.product_type_id, product.product_type_id)
 
 
@@ -1965,15 +1970,16 @@ class MultiProductUiStateMigrationTests(TestCase):
         )
 
     def test_migration_backfill_function(self) -> None:
+        # Standard Library
         import importlib
+
+        # Django
         from django.apps import apps
 
         migration_module = importlib.import_module(
             "indy_hub.migrations.0134_alter_productionsimulation_blueprint_name_and_more"
         )
-        populate_simulation_products = (
-            migration_module.populate_simulation_products
-        )
+        populate_simulation_products = migration_module.populate_simulation_products
 
         user = User.objects.create_user("backfill-test", password="secret123")
         sim1 = ProductionSimulation.objects.create(
@@ -2012,8 +2018,18 @@ class MultiProductSimulationPersistenceTests(TestCase):
 
     def test_save_and_load_multi_product_simulation(self) -> None:
         manifest = [
-            {"blueprint_type_id": 12001, "blueprint_name": "Tengu Blueprint", "runs": 5, "sort_order": 0},
-            {"blueprint_type_id": 12002, "blueprint_name": "Raven Blueprint", "runs": 10, "sort_order": 1},
+            {
+                "blueprint_type_id": 12001,
+                "blueprint_name": "Tengu Blueprint",
+                "runs": 5,
+                "sort_order": 0,
+            },
+            {
+                "blueprint_type_id": 12002,
+                "blueprint_name": "Raven Blueprint",
+                "runs": 10,
+                "sort_order": 1,
+            },
         ]
         payload = {
             "products": manifest,
@@ -2024,12 +2040,24 @@ class MultiProductSimulationPersistenceTests(TestCase):
                 {"type_id": 11530, "mode": "prod", "quantity": 100},
             ],
             "blueprint_efficiencies": [
-                {"blueprint_type_id": 12001, "material_efficiency": 10, "time_efficiency": 20},
-                {"blueprint_type_id": 12002, "material_efficiency": 9, "time_efficiency": 18},
+                {
+                    "blueprint_type_id": 12001,
+                    "material_efficiency": 10,
+                    "time_efficiency": 20,
+                },
+                {
+                    "blueprint_type_id": 12002,
+                    "material_efficiency": 9,
+                    "time_efficiency": 18,
+                },
             ],
             "custom_prices": [
                 {"item_type_id": 34, "unit_price": 5.5, "is_sale_price": False},
-                {"item_type_id": 29984, "unit_price": 250000000.0, "is_sale_price": True},
+                {
+                    "item_type_id": 29984,
+                    "unit_price": 250000000.0,
+                    "is_sale_price": True,
+                },
             ],
             "estimated_cost": 150000000.0,
             "estimated_revenue": 300000000.0,
@@ -2098,9 +2126,24 @@ class MultiProductSimulationPersistenceTests(TestCase):
         )
 
         updated_manifest = [
-            {"blueprint_type_id": 12001, "blueprint_name": "Tengu", "runs": 3, "sort_order": 0},
-            {"blueprint_type_id": 12002, "blueprint_name": "Raven", "runs": 7, "sort_order": 1},
-            {"blueprint_type_id": 12003, "blueprint_name": "Scorpion", "runs": 2, "sort_order": 2},
+            {
+                "blueprint_type_id": 12001,
+                "blueprint_name": "Tengu",
+                "runs": 3,
+                "sort_order": 0,
+            },
+            {
+                "blueprint_type_id": 12002,
+                "blueprint_name": "Raven",
+                "runs": 7,
+                "sort_order": 1,
+            },
+            {
+                "blueprint_type_id": 12003,
+                "blueprint_name": "Scorpion",
+                "runs": 2,
+                "sort_order": 2,
+            },
         ]
         payload = {
             "simulation_id": sim.id,
@@ -2139,10 +2182,12 @@ class MultiProductSimulationPersistenceTests(TestCase):
         self.assertEqual(len(data_single["products"]), 1)
 
         # 2. GET with products JSON query param
-        products_query = json.dumps([
-            {"blueprint_type_id": 12001, "runs": 2, "me": 10},
-            {"blueprint_type_id": 12002, "runs": 4, "me": 5},
-        ])
+        products_query = json.dumps(
+            [
+                {"blueprint_type_id": 12001, "runs": 2, "me": 10},
+                {"blueprint_type_id": 12002, "runs": 4, "me": 5},
+            ]
+        )
         url_multi = reverse("indy_hub:craft_bp_payload_multi")
         req_multi_get = self.factory.get(url_multi, {"products": products_query})
         req_multi_get.user = self.user

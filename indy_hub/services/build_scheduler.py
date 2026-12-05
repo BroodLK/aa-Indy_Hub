@@ -12,6 +12,9 @@ import math
 from dataclasses import dataclass, field
 from functools import lru_cache
 
+# Django
+from django.apps import apps
+
 # Alliance Auth
 from allianceauth.services.hooks import get_extension_logger
 
@@ -164,9 +167,7 @@ class BuildSchedule:
         total_busy = sum(slot_busy_seconds(slot) for slot in self.slots)
         total_idle = sum(slot_idle_seconds(slot) for slot in self.slots)
         total_capacity = len(self.slots) * self.total_parallel_time_seconds
-        overall_utilization_pct = round(
-            (total_busy / max(total_capacity, 1)) * 100, 1
-        )
+        overall_utilization_pct = round((total_busy / max(total_capacity, 1)) * 100, 1)
 
         all_final_type_ids = set(self.final_product_item_type_ids)
         if self.final_product_item_type_id:
@@ -215,9 +216,7 @@ class BuildSchedule:
                 continue
 
             p_name = (
-                p_final_jobs[0].item_name
-                if p_final_jobs
-                else p_all_jobs[0].item_name
+                p_final_jobs[0].item_name if p_final_jobs else p_all_jobs[0].item_name
             )
             p_runs = (
                 sum(j.runs_required for j in p_final_jobs)
@@ -555,6 +554,9 @@ def get_blueprint_skill_requirements(
     if activity_id is None:
         activity_id = detect_blueprint_activity_type(blueprint_type_id)
 
+    if not apps.is_installed("eveuniverse"):
+        return ()
+
     try:
         # Third Party
         from eveuniverse.models import EveIndustryActivitySkill
@@ -769,9 +771,7 @@ def component_completion_time_seconds(
         all_final_type_ids.add(final_product_item_type_id)
 
     if not all_final_type_ids:
-        all_final_type_ids = {
-            job.item_type_id for job in jobs if job.is_final_product
-        }
+        all_final_type_ids = {job.item_type_id for job in jobs if job.is_final_product}
 
     if not all_final_type_ids:
         return max((job.end_time_seconds for job in jobs), default=0)
@@ -857,9 +857,8 @@ def _build_schedule_with_slot_limit(
     schedule.requested_slot_count = len(available_slots)
     schedule.used_slot_count = len(selected_slots)
     schedule.final_product_item_type_id = final_product_item_type_id
-    schedule.final_product_item_type_ids = (
-        final_product_item_type_ids
-        or ([final_product_item_type_id] if final_product_item_type_id else [])
+    schedule.final_product_item_type_ids = final_product_item_type_ids or (
+        [final_product_item_type_id] if final_product_item_type_id else []
     )
     schedule.final_assembly_priority = final_assembly_priority
     schedule.component_completion_time_seconds = component_completion_time_seconds(
@@ -1030,7 +1029,9 @@ def schedule_jobs_critical_path(
     elif preferred_item_type_ids:
         final_ids = [int(pid) for pid in preferred_item_type_ids if int(pid or 0) > 0]
     elif final_product_item_type_ids:
-        final_ids = [int(pid) for pid in final_product_item_type_ids if int(pid or 0) > 0]
+        final_ids = [
+            int(pid) for pid in final_product_item_type_ids if int(pid or 0) > 0
+        ]
     elif preferred_item_type_id:
         final_ids = [int(preferred_item_type_id)]
 
@@ -1118,10 +1119,10 @@ def schedule_jobs_critical_path(
 
     unscheduled_job_ids: set[int] = {job.job_id for job in jobs}
 
-    is_prioritized = (
-        str(final_assembly_priority).strip().lower() in ("prioritized", "sequential")
-        or (preferred_item_type_id is not None and not final_product_item_type_ids)
-    )
+    is_prioritized = str(final_assembly_priority).strip().lower() in (
+        "prioritized",
+        "sequential",
+    ) or (preferred_item_type_id is not None and not final_product_item_type_ids)
 
     while unscheduled_job_ids:
         best_choice_key: tuple[int, int, int, int, int, int, int] | None = None
@@ -1184,7 +1185,9 @@ def schedule_jobs_critical_path(
                 if matching_indices:
                     best_product_idx = min(matching_indices)
                     priority_rank = best_product_idx
-                    product_tail = calc_product_tail(job_id, final_ids[best_product_idx])
+                    product_tail = calc_product_tail(
+                        job_id, final_ids[best_product_idx]
+                    )
                 else:
                     priority_rank = 999999
                     product_tail = 0
@@ -1243,11 +1246,7 @@ def schedule_jobs_critical_path(
         job_map,
     )
 
-    primary_final_id = (
-        final_ids[0]
-        if final_ids
-        else (preferred_item_type_id or None)
-    )
+    primary_final_id = final_ids[0] if final_ids else (preferred_item_type_id or None)
 
     comp_time = component_completion_time_seconds(
         scheduled_jobs,

@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 # Django
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
 
@@ -15,6 +16,9 @@ class MaterialExchangeConfigRenderContractTests(TestCase):
     def setUp(self) -> None:
         self.user = User.objects.create_user("config-render", password="secret123")
         self.factory = RequestFactory()
+        cache_key = "indy_hub:material_exchange:corp_structures:v5:123456"
+        cache.delete(cache_key)
+        self.addCleanup(cache.delete, cache_key)
         settings_obj = MaterialExchangeSettings.get_solo()
         settings_obj.is_enabled = True
         settings_obj.save(update_fields=["is_enabled", "updated_at"])
@@ -177,7 +181,10 @@ class MaterialExchangeConfigRenderContractTests(TestCase):
         for field_name in expected_fields:
             self.assertIn(field_name, content)
 
-    def test_non_director_user_corporations_includes_configured_holding_corp(self) -> None:
+    def test_non_director_user_corporations_includes_configured_holding_corp(
+        self,
+    ) -> None:
+        # AA Example App
         from indy_hub.views.material_exchange_config import _get_user_corporations
 
         corps = _get_user_corporations(self.user)
@@ -185,11 +192,20 @@ class MaterialExchangeConfigRenderContractTests(TestCase):
         self.assertIn(self.config.corporation_id, corp_ids)
 
     @patch("indy_hub.views.material_exchange_config.resolve_structure_names")
-    def test_get_structures_returns_configured_structures_for_non_director(self, mock_resolve) -> None:
-        from indy_hub.models import CachedCorporationAsset
-        from indy_hub.views.material_exchange_config import material_exchange_get_structures
-        from django.utils import timezone
+    def test_get_structures_returns_configured_structures_for_non_director(
+        self, mock_resolve
+    ) -> None:
+        # Standard Library
         import json
+
+        # Django
+        from django.utils import timezone
+
+        # AA Example App
+        from indy_hub.models import CachedCorporationAsset
+        from indy_hub.views.material_exchange_config import (
+            material_exchange_get_structures,
+        )
 
         now = timezone.now()
         CachedCorporationAsset.objects.create(
@@ -224,7 +240,10 @@ class MaterialExchangeConfigRenderContractTests(TestCase):
         }
 
         request = self.factory.get(
-            reverse("indy_hub:material_exchange_get_structures", args=[self.config.corporation_id])
+            reverse(
+                "indy_hub:material_exchange_get_structures",
+                args=[self.config.corporation_id],
+            )
         )
         request.user = self.user
 
@@ -237,3 +256,7 @@ class MaterialExchangeConfigRenderContractTests(TestCase):
         self.assertIn(1000000000001, structure_ids)
         self.assertIn(1000000000002, structure_ids)
         self.assertIn(1000000000003, structure_ids)
+        cached_structures, _ = cache.get(
+            "indy_hub:material_exchange:corp_structures:v5:123456"
+        )
+        self.assertEqual({row["id"] for row in cached_structures}, set(structure_ids))

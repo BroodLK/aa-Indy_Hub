@@ -2089,7 +2089,9 @@ class ProductionSimulation(models.Model):
 
         # Fallback if no ProductionSimulationProduct rows exist (e.g. legacy in-memory)
         bp_label = self.blueprint_name or (
-            f"Blueprint {self.blueprint_type_id}" if self.blueprint_type_id else "Simulation"
+            f"Blueprint {self.blueprint_type_id}"
+            if self.blueprint_type_id
+            else "Simulation"
         )
         if self.simulation_name:
             return f"{self.simulation_name} ({bp_label} x{self.runs})"
@@ -2103,7 +2105,9 @@ class ProductionSimulation(models.Model):
                 ProductionSimulationProduct(
                     simulation=self,
                     blueprint_type_id=self.blueprint_type_id,
-                    blueprint_name=self.blueprint_name or get_type_name(self.blueprint_type_id) or "Blueprint",
+                    blueprint_name=self.blueprint_name
+                    or get_type_name(self.blueprint_type_id)
+                    or "Blueprint",
                     runs=self.runs or 1,
                     sort_order=0,
                 )
@@ -2171,9 +2175,7 @@ class ProductionSimulation(models.Model):
                 bp_id = first_product.blueprint_type_id
         if not bp_id:
             return None
-        return (
-            f"https://images.evetech.net/types/{int(bp_id)}/bp?size=32"
-        )
+        return f"https://images.evetech.net/types/{int(bp_id)}/bp?size=32"
 
     @property
     def profit_margin(self):
@@ -2236,7 +2238,9 @@ class ProductionSimulationProduct(models.Model):
         """Return the blueprint icon URL for fallback display."""
         if not self.blueprint_type_id:
             return None
-        return f"https://images.evetech.net/types/{int(self.blueprint_type_id)}/bp?size=32"
+        return (
+            f"https://images.evetech.net/types/{int(self.blueprint_type_id)}/bp?size=32"
+        )
 
 
 class ProductionSimulationPreference(models.Model):

@@ -335,12 +335,8 @@ urlpatterns = [
     path(
         "api/craft-bp-payload/<int:type_id>/", craft_bp_payload, name="craft_bp_payload"
     ),
-    path(
-        "api/craft-bp-payload/", craft_bp_payload, name="craft_bp_payload_multi"
-    ),
-    path(
-        "api/search-blueprints/", search_blueprints, name="search_blueprints"
-    ),
+    path("api/craft-bp-payload/", craft_bp_payload, name="craft_bp_payload_multi"),
+    path("api/search-blueprints/", search_blueprints, name="search_blueprints"),
     path(
         "api/production-config/save/",
         save_production_config,

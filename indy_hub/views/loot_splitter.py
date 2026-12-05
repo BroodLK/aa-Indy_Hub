@@ -4,7 +4,6 @@ from __future__ import annotations
 
 # Standard Library
 import json
-from decimal import Decimal
 
 # Django
 from django.contrib.auth.decorators import login_required
@@ -37,7 +36,9 @@ def loot_splitter_view(request):
     )
 
     locations = []
-    config = _get_material_exchange_config() if _is_material_exchange_enabled() else None
+    config = (
+        _get_material_exchange_config() if _is_material_exchange_enabled() else None
+    )
     if config:
         names = config.get_sell_structure_name_map()
         locations = [
@@ -63,7 +64,9 @@ def loot_splitter_resolve_pilots_api(request):
 
     raw_text = str(data.get("names_text") or "").strip()
     if not raw_text:
-        return JsonResponse({"ok": False, "error": "No pilot names provided."}, status=400)
+        return JsonResponse(
+            {"ok": False, "error": "No pilot names provided."}, status=400
+        )
 
     try:
         pilots = resolve_fleet_pilots(raw_text)
@@ -89,22 +92,30 @@ def loot_splitter_parse_loot_api(request):
         valuation_mode = "buyback"
 
     if not raw_text:
-        return JsonResponse({"ok": False, "error": "No loot items provided."}, status=400)
+        return JsonResponse(
+            {"ok": False, "error": "No loot items provided."}, status=400
+        )
 
     raw_location = data.get("buyback_location_id")
     try:
         location_id = int(raw_location) if raw_location else None
     except (TypeError, ValueError):
-        return JsonResponse({"ok": False, "error": "Invalid buyback location."}, status=400)
+        return JsonResponse(
+            {"ok": False, "error": "Invalid buyback location."}, status=400
+        )
 
     try:
-        items, invalid_lines = parse_and_price_loot(raw_text, valuation_mode=valuation_mode, buyback_location_id=location_id)
-        return JsonResponse({
-            "ok": True,
-            "items": items,
-            "invalid_lines": invalid_lines,
-            "valuation_mode": valuation_mode,
-        })
+        items, invalid_lines = parse_and_price_loot(
+            raw_text, valuation_mode=valuation_mode, buyback_location_id=location_id
+        )
+        return JsonResponse(
+            {
+                "ok": True,
+                "items": items,
+                "invalid_lines": invalid_lines,
+                "valuation_mode": valuation_mode,
+            }
+        )
     except Exception as exc:
         logger.exception("Error parsing loot items: %s", exc)
         return JsonResponse({"ok": False, "error": str(exc)}, status=500)
@@ -122,7 +133,9 @@ def loot_splitter_resolve_killmail_api(request):
 
     kill_url = str(data.get("killmail_url") or "").strip()
     if not kill_url:
-        return JsonResponse({"ok": False, "error": "No killmail URL or ID provided."}, status=400)
+        return JsonResponse(
+            {"ok": False, "error": "No killmail URL or ID provided."}, status=400
+        )
 
     try:
         km_data = fetch_zkillboard_killmail(kill_url)
@@ -140,7 +153,9 @@ def loot_splitter_calculate_api(request):
     try:
         data = json.loads(request.body.decode("utf-8") or "{}")
     except Exception as exc:
-        return JsonResponse({"ok": False, "error": f"Invalid JSON payload: {exc}"}, status=400)
+        return JsonResponse(
+            {"ok": False, "error": f"Invalid JSON payload: {exc}"}, status=400
+        )
 
     pilots = data.get("pilots") or []
     loot_items = data.get("loot_items") or []
@@ -150,7 +165,9 @@ def loot_splitter_calculate_api(request):
     bag_man_pilot_id = data.get("bag_man_pilot_id")
 
     if not pilots:
-        return JsonResponse({"ok": False, "error": "At least one pilot is required."}, status=400)
+        return JsonResponse(
+            {"ok": False, "error": "At least one pilot is required."}, status=400
+        )
 
     try:
         result = calculate_fleet_loot_split(

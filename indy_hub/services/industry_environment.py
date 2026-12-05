@@ -523,6 +523,7 @@ def _get_user_alliance_corporation_ids(user) -> list[int]:
 
     # Include configured holding corporations from MaterialExchangeConfig
     try:
+        # AA Example App
         from indy_hub.models import MaterialExchangeConfig
 
         for cfg_corp_id in MaterialExchangeConfig.objects.values_list(
@@ -535,12 +536,12 @@ def _get_user_alliance_corporation_ids(user) -> list[int]:
 
     # Include corporations from CachedCorporationAsset
     try:
+        # AA Example App
         from indy_hub.models import CachedCorporationAsset
 
-        for asset_corp_id in (
-            CachedCorporationAsset.objects.values_list("corporation_id", flat=True)
-            .distinct()
-        ):
+        for asset_corp_id in CachedCorporationAsset.objects.values_list(
+            "corporation_id", flat=True
+        ).distinct():
             if asset_corp_id and int(asset_corp_id) > 0:
                 corp_ids.add(int(asset_corp_id))
     except Exception:
@@ -563,6 +564,8 @@ def _load_corptools_engineering_structures(
         # Third Party
         from corptools.models.audits import CorporationAudit
         from corptools.models.structures import Structure
+
+        # Django
         from django.db.models import Q
 
         corp_audits = CorporationAudit.objects.filter(
@@ -614,7 +617,8 @@ def _load_corptools_engineering_structures(
             )
             try:
                 owner_corporation_id = (
-                    int(getattr(owner_corporation_eve, "corporation_id", 0) or 0) or None
+                    int(getattr(owner_corporation_eve, "corporation_id", 0) or 0)
+                    or None
                 )
             except (TypeError, ValueError):
                 owner_corporation_id = None
@@ -661,6 +665,7 @@ def _load_corptools_engineering_structures(
 
     # Also check CachedCorporationAsset / CachedStructureName for engineering structures
     try:
+        # AA Example App
         from indy_hub.models import CachedCorporationAsset, CachedStructureName
 
         complex_type_ids = list(ENGINEERING_COMPLEX_TYPE_INFO.keys())
@@ -686,9 +691,7 @@ def _load_corptools_engineering_structures(
             type_info = ENGINEERING_COMPLEX_TYPE_INFO[structure_type_id]
             owner_corp_id = int(asset.get("corporation_id") or 0) or None
             owner_corp_name = (
-                str(get_corporation_name(owner_corp_id) or "")
-                if owner_corp_id
-                else ""
+                str(get_corporation_name(owner_corp_id) or "") if owner_corp_id else ""
             )
 
             struct_name_obj = CachedStructureName.objects.filter(

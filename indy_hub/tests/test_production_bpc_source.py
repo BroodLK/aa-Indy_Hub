@@ -239,13 +239,18 @@ class BlueprintSourceTests(TestCase):
         self.assertTrue(any(s["system_id"] == SYSTEM_JITA for s in data["systems"]))
 
     def test_bp_model_in_cans_across_different_containers(self) -> None:
+        # AA Example App
         from indy_hub.models import Blueprint
 
         bpo_can = 1_000_000_010
         bpc_can = 1_000_000_020
         # Register the two cans in CachedCharacterAsset at STATION
-        _asset(self.user, bpo_can, location_id=STATION, is_blueprint=False, type_id=3467)
-        _asset(self.user, bpc_can, location_id=STATION, is_blueprint=False, type_id=3467)
+        _asset(
+            self.user, bpo_can, location_id=STATION, is_blueprint=False, type_id=3467
+        )
+        _asset(
+            self.user, bpc_can, location_id=STATION, is_blueprint=False, type_id=3467
+        )
 
         # Create BPO in bpo_can and BPC in bpc_can via Blueprint model
         Blueprint.objects.create(

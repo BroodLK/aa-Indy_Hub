@@ -4083,6 +4083,7 @@ def _get_type_market_group_id(type_id: int) -> int | None:
     try:
         # Alliance Auth (External Libs)
         from eve_sde.models import ItemType
+
         from ..utils.eve import get_itemtype_market_group_field_name
 
         field = get_itemtype_market_group_field_name()

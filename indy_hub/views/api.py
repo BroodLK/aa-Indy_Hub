@@ -14,7 +14,7 @@ from urllib.parse import parse_qsl
 # Django
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, connection, models, transaction
 from django.db.models import Max
 from django.http import JsonResponse
 from django.utils import timezone
@@ -39,7 +39,6 @@ from ..models import (
 )
 from ..services.craft_materials import (
     build_multi_product_materials_tree,
-    calculate_job_material_quantity,
 )
 from ..services.everef import (
     EVERefError,
@@ -532,7 +531,9 @@ def craft_bp_payload(request, type_id: int | None = None):
             except (ValueError, TypeError):
                 continue
 
-    for eff in (body_data.get("blueprint_efficiencies") or body_data.get("me_te_configs") or []):
+    for eff in (
+        body_data.get("blueprint_efficiencies") or body_data.get("me_te_configs") or []
+    ):
         if isinstance(eff, dict):
             bp_t_id = int(eff.get("blueprint_type_id") or 0)
             if bp_t_id > 0:
@@ -577,7 +578,9 @@ def craft_bp_payload(request, type_id: int | None = None):
                             "runs": p_runs,
                             "me": p_me,
                             "te": p_te,
-                            "sort_order": int(p.get("sort_order", len(products_manifest))),
+                            "sort_order": int(
+                                p.get("sort_order", len(products_manifest))
+                            ),
                         }
                     )
 
@@ -1345,7 +1348,9 @@ def save_production_config(request):
                 config = ProductionConfig(
                     user=request.user,
                     simulation=simulation,
-                    blueprint_type_id=item.get("blueprint_type_id") or blueprint_type_id or 0,
+                    blueprint_type_id=item.get("blueprint_type_id")
+                    or blueprint_type_id
+                    or 0,
                     item_type_id=item["type_id"],
                     production_mode=item["mode"],
                     quantity_needed=item.get("quantity", 0),
@@ -2034,6 +2039,7 @@ def convert_minerals_to_compressed_ore(request):
             try:
                 p_id = int(reprocessor_profile_id_raw)
                 if p_id > 0:
+                    # AA Example App
                     from indy_hub.models import ReprocessingServiceProfile
 
                     reprocessor_profile = (
@@ -2052,6 +2058,7 @@ def convert_minerals_to_compressed_ore(request):
                 reprocessor_profile = None
 
         if reprocessor_profile:
+            # AA Example App
             from indy_hub.models import CompressedOreCache
             from indy_hub.services.reprocessing import compute_profile_yield_for_type
 
@@ -2100,7 +2107,9 @@ def convert_minerals_to_compressed_ore(request):
             "facility_tax": float(result.get("facility_tax", 0.0)),
             "facility_tax_percent": float(result.get("facility_tax_percent", 0.0)),
             "reprocessor_fee": float(result.get("reprocessor_fee", 0.0)),
-            "reprocessor_fee_percent": float(result.get("reprocessor_fee_percent", 0.0)),
+            "reprocessor_fee_percent": float(
+                result.get("reprocessor_fee_percent", 0.0)
+            ),
             "gross_cost": float(result.get("gross_cost", result["total_cost"])),
             "excess_minerals": {
                 str(k): v for k, v in result["excess_minerals"].items()
@@ -2714,7 +2723,7 @@ def search_blueprints(request):
         JOIN indy_hub_sdeindustryactivityproduct p ON t.id = p.eve_type_id
         LEFT JOIN eve_sde_itemtype t2 ON p.product_eve_type_id = t2.id
         WHERE t.published = 1 AND p.activity_id IN (1, 9, 11)
-          AND (t.name LIKE %s OR t.id LIKE %s OR t2.name LIKE %s)
+            AND (t.name LIKE %s OR t.id LIKE %s OR t2.name LIKE %s)
         ORDER BY t.name ASC
         LIMIT %s
     """
@@ -2727,7 +2736,13 @@ def search_blueprints(request):
                 bp_id = int(row[0])
                 bp_name = str(row[1])
                 prod_id = int(row[2]) if row[2] else bp_id
-                prod_name = str(row[3]) if row[3] else bp_name.replace(" Blueprint", "").replace(" Reaction Formula", "")
+                prod_name = (
+                    str(row[3])
+                    if row[3]
+                    else bp_name.replace(" Blueprint", "").replace(
+                        " Reaction Formula", ""
+                    )
+                )
                 results.append(
                     {
                         "blueprint_type_id": bp_id,

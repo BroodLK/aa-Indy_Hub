@@ -452,9 +452,13 @@ def list_asset_sources(user, *, blueprints: bool = False) -> dict[str, Any]:
 
     if blueprints:
         try:
+            # Django
+            from django.db.models import Q
+
             # Alliance Auth
             from allianceauth.authentication.models import CharacterOwnership
-            from django.db.models import Q
+
+            # AA Example App
             from indy_hub.models import Blueprint, CachedStructureName
 
             user_char_ids = list(
@@ -995,9 +999,13 @@ def _extract_blueprint_ids_for_locations(
 
     # Match from Blueprint model
     try:
+        # Django
+        from django.db.models import F, Q
+
         # Alliance Auth
         from allianceauth.authentication.models import CharacterOwnership
-        from django.db.models import F, Q
+
+        # AA Example App
         from indy_hub.models import Blueprint
 
         user_char_ids = list(
@@ -1114,9 +1122,13 @@ def blueprint_item_ids_at_source(
     """
     loc_id_set: set[int] = set()
     try:
+        # Django
+        from django.db.models import Q
+
         # Alliance Auth
         from allianceauth.authentication.models import CharacterOwnership
-        from django.db.models import Q
+
+        # AA Example App
         from indy_hub.models import Blueprint
 
         user_char_ids = list(
@@ -1230,9 +1242,13 @@ def describe_bpc_source(user, token: Any) -> dict[str, Any]:
             .get("last")
         )
         try:
+            # Django
+            from django.db.models import F, Q
+
             # Alliance Auth
             from allianceauth.authentication.models import CharacterOwnership
-            from django.db.models import F, Q
+
+            # AA Example App
             from indy_hub.models import Blueprint
 
             user_char_ids = list(
@@ -1268,9 +1284,13 @@ def describe_bpc_source(user, token: Any) -> dict[str, Any]:
         .distinct()
     )
     try:
+        # Django
+        from django.db.models import Q
+
         # Alliance Auth
         from allianceauth.authentication.models import CharacterOwnership
-        from django.db.models import Q
+
+        # AA Example App
         from indy_hub.models import Blueprint
 
         user_char_ids = list(

@@ -199,7 +199,9 @@ def production_buyback_availability(request):
     items: dict[str, dict] = {}
     ore_suggestions: dict[str, list[dict]] = {}
 
+    # Django
     from django.db import models
+
     from ..models import ReprocessingServiceProfile
     from ..services.reprocessing import (
         compute_profile_yield_for_type,
@@ -210,9 +212,7 @@ def production_buyback_availability(request):
 
     refine_rate_param = str(request.GET.get("refine_rate") or "").strip()
     reprocessor_profile_id_raw = (
-        request.GET.get("reprocessor_profile_id")
-        or request.GET.get("profile_id")
-        or ""
+        request.GET.get("reprocessor_profile_id") or request.GET.get("profile_id") or ""
     ).strip()
     reprocessor_profile = None
     if reprocessor_profile_id_raw:
@@ -236,9 +236,7 @@ def production_buyback_availability(request):
 
     refine_rate_percent = Decimal("0")
     if reprocessor_profile:
-        refine_rate_percent = _to_decimal(
-            reprocessor_profile.estimated_yield_percent
-        )
+        refine_rate_percent = _to_decimal(reprocessor_profile.estimated_yield_percent)
     elif refine_rate_param:
         try:
             parsed_rate = Decimal(refine_rate_param)
@@ -373,9 +371,7 @@ def production_buyback_availability(request):
                     )
                     if refined_yield_per_portion <= 0:
                         continue
-                    est_mineral_in_stock = (
-                        portions_in_stock * refined_yield_per_portion
-                    )
+                    est_mineral_in_stock = portions_in_stock * refined_yield_per_portion
                     if est_mineral_in_stock <= 0:
                         continue
                     suggestion = {

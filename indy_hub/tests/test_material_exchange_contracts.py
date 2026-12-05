@@ -56,7 +56,10 @@ class ContractValidationTestCase(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         try:
+            # Django
             from django.db import connection
+
+            # Alliance Auth (External Libs)
             from eve_sde.models import ItemCategory, ItemGroup, ItemType
 
             with connection.cursor() as cursor:

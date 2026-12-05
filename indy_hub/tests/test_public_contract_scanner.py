@@ -41,14 +41,18 @@ class ShipLabelTests(TestCase):
 
     def test_multiple_of_same_hull(self):
         counts = {"Stormbringer": 15}
-        self.assertEqual(scanner._ship_label(counts, "Stormbringer"), "Stormbringer (x15)")
+        self.assertEqual(
+            scanner._ship_label(counts, "Stormbringer"), "Stormbringer (x15)"
+        )
         self.assertEqual(scanner._ship_contents(counts, "Stormbringer"), [])
 
     def test_mixed_hulls(self):
         counts = {"Hound": 1, "Drake": 1, "Exequror": 2, "Moa": 1}
         primary = scanner._primary_ship(counts, [])
         self.assertEqual(primary, "Exequror")
-        self.assertEqual(scanner._ship_label(counts, primary), "Exequror +3 more (5 hulls)")
+        self.assertEqual(
+            scanner._ship_label(counts, primary), "Exequror +3 more (5 hulls)"
+        )
         self.assertEqual(
             scanner._ship_contents(counts, primary),
             ["Exequror (x2)", "Hound", "Drake", "Moa"],
@@ -62,7 +66,9 @@ class ShipLabelTests(TestCase):
         counts = {"Drake": 3, "Thanatos": 1}
         primary = scanner._primary_ship(counts, ["Thanatos"])
         self.assertEqual(primary, "Thanatos")
-        self.assertEqual(scanner._ship_label(counts, primary), "Thanatos +3 more (4 hulls)")
+        self.assertEqual(
+            scanner._ship_label(counts, primary), "Thanatos +3 more (4 hulls)"
+        )
 
 
 class ScanPublicContractsTests(TestCase):
@@ -101,11 +107,15 @@ class ScanPublicContractsTests(TestCase):
             raise AssertionError(f"unexpected operation {operation}")
 
         with (
-            patch.object(scanner, "_resolve_operation", side_effect=lambda _tag, op: op),
+            patch.object(
+                scanner, "_resolve_operation", side_effect=lambda _tag, op: op
+            ),
             patch.object(
                 scanner,
                 "_run_openapi_operation",
-                side_effect=lambda op, prefer_disable_etag=True, **kw: fake_run(op, **kw),
+                side_effect=lambda op, prefer_disable_etag=True, **kw: fake_run(
+                    op, **kw
+                ),
             ),
             patch.object(scanner.apps, "is_installed", return_value=False),
         ):

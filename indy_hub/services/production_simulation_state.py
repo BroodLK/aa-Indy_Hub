@@ -383,7 +383,9 @@ def normalize_share_state(value: Any) -> dict[str, Any]:
         tree_open_list.pop()
 
     products_raw = value.get("products")
-    products = _clean_products_list(products_raw) if isinstance(products_raw, list) else None
+    products = (
+        _clean_products_list(products_raw) if isinstance(products_raw, list) else None
+    )
 
     result: dict[str, Any] = {
         "v": SHARE_SCHEMA_VERSION,

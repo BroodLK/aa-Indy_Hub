@@ -338,7 +338,9 @@ class BuybackAvailabilityTests(BuybackFixtureMixin, TestCase):
 
         # Test with custom refine_rate parameter override (e.g., 90.0%)
         # Base yield 415 * 90.0% = 373 per 100 units
-        override_payload = self._availability(type_ids=str(TRITANIUM), refine_rate="90.0")
+        override_payload = self._availability(
+            type_ids=str(TRITANIUM), refine_rate="90.0"
+        )
         self.assertEqual(override_payload["refine_rate_percent"], 90.0)
         override_suggestions = override_payload["ore_suggestions"][str(TRITANIUM)]
         for s in override_suggestions:
@@ -568,6 +570,7 @@ class BuybackUiTests(SimpleTestCase):
 
 class ReprocessorCharacterServiceTests(BuybackFixtureMixin, TestCase):
     def test_reprocessor_profiles_and_yield_and_fees(self) -> None:
+        # AA Example App
         from indy_hub.models import ReprocessingServiceProfile
         from indy_hub.services.reprocessing import (
             compute_profile_yield_for_type,
@@ -629,11 +632,15 @@ class ReprocessorCharacterServiceTests(BuybackFixtureMixin, TestCase):
         self.assertEqual(pub_p["effective_fee_percent"], 10.0)
 
         # Compute specific yields
-        yield_own = compute_profile_yield_for_type(own_profile, 28388)  # Compressed Veldspar
+        yield_own = compute_profile_yield_for_type(
+            own_profile, 28388
+        )  # Compressed Veldspar
         self.assertGreater(yield_own, Decimal("80.0"))
 
         # Test API endpoint
+        # AA Example App
         from indy_hub.views.api import get_reprocessor_profiles
+
         request = self.factory.get("/api/reprocessor-profiles/")
         request.user = self.user
         request.session = SessionStore()

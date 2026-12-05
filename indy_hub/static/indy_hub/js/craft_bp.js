@@ -7965,11 +7965,11 @@ function renderMaterialsTreeFromPayload(materialsTree) {
             <div class="mat-switch-group d-flex align-items-center gap-2">
                 <div class="form-switch">
                     <input class="form-check-input mat-switch"
-                           type="checkbox"
-                           id="mat-switch-${typeId}"
-                           data-type-id="${typeId}"
-                           ${isChecked ? 'checked' : ''}
-                           style="cursor:pointer; accent-color: #0d6efd">
+                            type="checkbox"
+                            id="mat-switch-${typeId}"
+                            data-type-id="${typeId}"
+                            ${isChecked ? 'checked' : ''}
+                            style="cursor:pointer; accent-color: #0d6efd">
                     <label class="form-check-label visually-hidden" for="mat-switch-${typeId}">${__('Mode prod/buy')}</label>
                 </div>
                 <span class="mode-label badge px-2 py-1 fw-bold ${modeBadgeClass}" style="font-size:0.85em;">${modeLabel}</span>
@@ -7983,17 +7983,17 @@ function renderMaterialsTreeFromPayload(materialsTree) {
         return `
             <details class="mb-2" data-tree-path="${currentPath}" ${isOpen ? 'open' : ''}>
                 <summary class="d-flex align-items-center gap-2 py-1"
-                         data-type-id="${typeId}"
-                         data-type-name="${escapeHtml(typeName)}"
-                         data-qty="${qty}"
-                         data-qty-default="${qtyDefault}"
-                         data-tree-id="${typeId}">
+                        data-type-id="${typeId}"
+                        data-type-name="${escapeHtml(typeName)}"
+                        data-qty="${qty}"
+                        data-qty-default="${qtyDefault}"
+                        data-tree-id="${typeId}">
                     ${iconHtml}
                     <span class="blueprint-icon" style="width:28px;height:28px;">
                         <img src="https://images.evetech.net/types/${typeId}/icon?size=32"
-                             alt="${escapeHtml(typeName)}"
-                             style="width:28px;height:28px;object-fit:cover;border-radius:6px;background:#f3f4f6"
-                             onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';">
+                            alt="${escapeHtml(typeName)}"
+                            style="width:28px;height:28px;object-fit:cover;border-radius:6px;background:#f3f4f6"
+                            onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';">
                         <span class="fallback" style="display:none;"><i class="fas fa-cube"></i></span>
                     </span>
                     <span class="fw-bold">${escapeHtml(typeName)}</span>
@@ -9240,9 +9240,9 @@ function ensureConfigureCardsForBasketProducts(configurePane) {
             card.innerHTML = `
                 <div class="card-header text-center py-1 bg-warning bg-opacity-10">
                     <img src="https://images.evetech.net/types/${bpId}/bp?size=128"
-                         alt="${name}"
-                         class="craft-bp-icon mx-auto d-block mb-1"
-                         onerror="this.style.display='none';">
+                        alt="${name}"
+                        class="craft-bp-icon mx-auto d-block mb-1"
+                        onerror="this.style.display='none';">
                     <span class="badge bg-secondary w-100 mb-1" style="font-size: 0.75rem;">
                         <i class="fas fa-layer-group me-1"></i>${__('Basket Item')}
                     </span>
@@ -9256,36 +9256,36 @@ function ensureConfigureCardsForBasketProducts(configurePane) {
                                     <i class="fas fa-cubes me-1"></i>ME
                                 </label>
                                 <input type="number"
-                                       name="me_${bpId}"
-                                       value="0"
-                                       min="0"
-                                       max="10"
-                                       class="form-control form-control-sm text-center fw-bold bp-me-input"
-                                       style="font-size: 0.9rem; padding: 0.3rem">
+                                        name="me_${bpId}"
+                                        value="0"
+                                        min="0"
+                                        max="10"
+                                        class="form-control form-control-sm text-center fw-bold bp-me-input"
+                                        style="font-size: 0.9rem; padding: 0.3rem">
                             </div>
                             <div style="flex: 1; min-width: 0;">
                                 <label class="form-label small fw-bold text-uppercase text-muted" style="font-size: 0.65rem; margin-bottom: 0.25rem;">
                                     <i class="fas fa-clock me-1"></i>TE
                                 </label>
                                 <input type="number"
-                                       name="te_${bpId}"
-                                       value="0"
-                                       min="0"
-                                       max="20"
-                                       class="form-control form-control-sm text-center fw-bold bp-te-input"
-                                       style="font-size: 0.9rem; padding: 0.3rem">
+                                        name="te_${bpId}"
+                                        value="0"
+                                        min="0"
+                                        max="20"
+                                        class="form-control form-control-sm text-center fw-bold bp-te-input"
+                                        style="font-size: 0.9rem; padding: 0.3rem">
                             </div>
                         </div>
                     </div>
                     <div class="form-check form-switch mt-2 mb-2">
                         <input class="form-check-input bp-use-input"
-                               type="checkbox"
-                               role="switch"
-                               id="bpUse${bpId}"
-                               name="usebp_${bpId}"
-                               data-blueprint-type-id="${bpId}"
-                               data-product-type-id="${prodTypeId}"
-                               checked>
+                                type="checkbox"
+                                role="switch"
+                                id="bpUse${bpId}"
+                                name="usebp_${bpId}"
+                                data-blueprint-type-id="${bpId}"
+                                data-product-type-id="${prodTypeId}"
+                                checked>
                         <label class="form-check-label small fw-semibold" for="bpUse${bpId}">${__('Use this BP')}</label>
                     </div>
                 </div>
@@ -10516,9 +10516,9 @@ function syncFinalProductRowsInFinancialTab(tableBody, pricesMap = null) {
                 <td data-manual-label="${escapeHtml(__('Manual'))}">
                     <div class="d-flex align-items-center gap-2 craft-planner-item-flex">
                         <img src="${prod.icon_url}"
-                             alt="${escapeHtml(prod.name)}"
-                             class="rounded eve-type-icon eve-type-icon--28"
-                             onerror="this.style.display='none';">
+                            alt="${escapeHtml(prod.name)}"
+                            class="rounded eve-type-icon eve-type-icon--28"
+                            onerror="this.style.display='none';">
                         <span class="craft-planner-item-name-wrap">
                             <span class="text-xs fw-bold craft-planner-item-name">${escapeHtml(prod.name)}</span>
                             <span class="badge bg-primary-subtle text-primary-emphasis ms-2 final-product-run-badge">${escapeHtml(runsLabel)}</span>
@@ -10530,18 +10530,18 @@ function syncFinalProductRowsInFinancialTab(tableBody, pricesMap = null) {
                 </td>
                 <td class="text-end">
                     <input type="text"
-                           inputmode="decimal"
-                           class="form-control form-control-sm fuzzwork-price text-end bg-light text-xs"
-                           data-type-id="${prodTypeId}"
-                           value="${formatCraftPriceInputValue(initialFuzzPrice)}"
-                           readonly>
+                            inputmode="decimal"
+                            class="form-control form-control-sm fuzzwork-price text-end bg-light text-xs"
+                            data-type-id="${prodTypeId}"
+                            value="${formatCraftPriceInputValue(initialFuzzPrice)}"
+                            readonly>
                 </td>
                 <td class="text-end">
                     <input type="text"
-                           inputmode="decimal"
-                           class="form-control form-control-sm sale-price-unit text-end text-xs"
-                           data-type-id="${prodTypeId}"
-                           value="${formatCraftPriceInputValue(initialSalePrice || initialFuzzPrice)}">
+                            inputmode="decimal"
+                            class="form-control form-control-sm sale-price-unit text-end text-xs"
+                            data-type-id="${prodTypeId}"
+                            value="${formatCraftPriceInputValue(initialSalePrice || initialFuzzPrice)}">
                 </td>
                 <td class="text-end text-xs total-revenue fw-semibold">0</td>
                 <td class="text-center text-xs text-muted"

@@ -1534,7 +1534,7 @@ div[id="bpTabs"] {
     text-align: left;
 }
 
-.craft-financial-table input:not([type="checkbox"]):not([type="radio"]) {
+.craft-financial-table input:not([type="checkbox"], [type="radio"]) {
     font-size: 0.75rem;
     padding: 0.25rem 0.375rem;
     height: 1.875rem;
@@ -1559,11 +1559,11 @@ div[id="bpTabs"] {
     font-size: 0.9rem; /* 0.75 * 1.2 */
 }
 
-.craft-financial-table.craft-table-text-120 input:not([type="checkbox"]):not([type="radio"]) {
+.craft-financial-table.craft-table-text-120 input:not([type="checkbox"], [type="radio"]) {
     font-size: 0.9rem; /* 0.75 * 1.2 */
 }
 
-.craft-financial-table input:not([type="checkbox"]):not([type="radio"]) {
+.craft-financial-table input:not([type="checkbox"], [type="radio"]) {
     max-width: 100%;
 }
 
@@ -2417,8 +2417,10 @@ html[data-theme="darkly"] .craft-header-icon {
 .craft-buyback-option input[type="checkbox"],
 .craft-buyback-order-check {
     appearance: auto !important;
+    /* stylelint-disable property-no-vendor-prefix -- preserve native checkbox rendering in older browsers */
     -webkit-appearance: checkbox !important;
     -moz-appearance: checkbox !important;
+    /* stylelint-enable property-no-vendor-prefix */
     width: 1.1rem !important;
     height: 1.1rem !important;
     min-width: 1.1rem !important;
@@ -2519,6 +2521,7 @@ html[data-theme="darkly"] .craft-header-icon {
     z-index: 1040;
     background: rgba(18, 22, 28, 0.95);
     backdrop-filter: blur(8px);
+    /* stylelint-disable-next-line property-no-vendor-prefix -- support older Safari */
     -webkit-backdrop-filter: blur(8px);
     border-top: 1px solid var(--bs-primary, #0d6efd);
     box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.4);

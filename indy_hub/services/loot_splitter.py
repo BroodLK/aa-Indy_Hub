@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 # Standard Library
-import json
 import re
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
-from urllib.parse import urlparse
 
 # Third Party
 import requests
@@ -40,10 +38,18 @@ def _to_decimal(val: Any) -> Decimal:
         if not cleaned:
             return Decimal("0.00")
         multiplier = Decimal("1")
-        if cleaned.endswith("b") or cleaned.endswith("bil") or cleaned.endswith("billion"):
+        if (
+            cleaned.endswith("b")
+            or cleaned.endswith("bil")
+            or cleaned.endswith("billion")
+        ):
             multiplier = Decimal("1000000000")
             cleaned = re.sub(r"[^\d.]", "", cleaned)
-        elif cleaned.endswith("m") or cleaned.endswith("mil") or cleaned.endswith("million"):
+        elif (
+            cleaned.endswith("m")
+            or cleaned.endswith("mil")
+            or cleaned.endswith("million")
+        ):
             multiplier = Decimal("1000000")
             cleaned = re.sub(r"[^\d.]", "", cleaned)
         elif cleaned.endswith("k") or cleaned.endswith("thousand"):
@@ -54,7 +60,9 @@ def _to_decimal(val: Any) -> Decimal:
 
         if not cleaned:
             return Decimal("0.00")
-        return (Decimal(cleaned) * multiplier).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return (Decimal(cleaned) * multiplier).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
     except (InvalidOperation, ValueError, TypeError):
         return Decimal("0.00")
 
@@ -62,11 +70,13 @@ def _to_decimal(val: Any) -> Decimal:
 def resolve_fleet_pilots(raw_names_text: str) -> list[dict[str, Any]]:
     """
     Parse a multiline text of pilot names and resolve alts to main characters.
-    
+
     Returns a list of participant dictionaries with main character info,
     grouped alts, and registration status.
     """
-    lines = [line.strip() for line in (raw_names_text or "").splitlines() if line.strip()]
+    lines = [
+        line.strip() for line in (raw_names_text or "").splitlines() if line.strip()
+    ]
     if not lines:
         return []
 
@@ -88,10 +98,9 @@ def resolve_fleet_pilots(raw_names_text: str) -> list[dict[str, Any]]:
         return []
 
     # Query EveCharacter for all matching names
-    char_records = (
-        EveCharacter.objects.filter(character_name__in=cleaned_input_names)
-        .select_related("character_ownership__user__profile__main_character")
-    )
+    char_records = EveCharacter.objects.filter(
+        character_name__in=cleaned_input_names
+    ).select_related("character_ownership__user__profile__main_character")
     char_map: dict[str, EveCharacter] = {
         char.character_name.casefold(): char for char in char_records
     }
@@ -129,7 +138,10 @@ def resolve_fleet_pilots(raw_names_text: str) -> list[dict[str, Any]]:
                     "declined": False,
                 }
 
-            if input_name.casefold() != main_name.casefold() and input_name not in mains_dict[main_key]["alts"]:
+            if (
+                input_name.casefold() != main_name.casefold()
+                and input_name not in mains_dict[main_key]["alts"]
+            ):
                 mains_dict[main_key]["alts"].append(input_name)
         else:
             # Unlinked / External pilot
@@ -148,7 +160,9 @@ def resolve_fleet_pilots(raw_names_text: str) -> list[dict[str, Any]]:
     return list(mains_dict.values())
 
 
-def _get_buyback_pricing_for_types(type_ids: list[int], location_id: int | None = None) -> tuple[dict[int, Decimal], dict[int, str]]:
+def _get_buyback_pricing_for_types(
+    type_ids: list[int], location_id: int | None = None
+) -> tuple[dict[int, Decimal], dict[int, str]]:
     """Calculate Indy Hub buyback price for type IDs if configured."""
     buyback_prices: dict[int, Decimal] = {}
     warnings: dict[int, str] = {}
@@ -157,20 +171,20 @@ def _get_buyback_pricing_for_types(type_ids: list[int], location_id: int | None 
 
     try:
         from ..views.material_exchange import (
-            _get_material_exchange_config,
-            _is_material_exchange_enabled,
-            _get_stock_jita_price_map,
+            MAX_ESTIMATE_LIVE_PRICE_LOOKUPS,
+            _build_refined_ore_pricing_context,
+            _compute_effective_sell_unit_price,
+            _fetch_fuzzwork_prices,
+            _get_allowed_type_ids_for_config,
+            _get_container_price_override_maps,
+            _get_effective_sell_structure_ids,
             _get_item_price_override_maps,
             _get_market_group_price_override_maps,
-            _get_container_price_override_maps,
+            _get_material_exchange_config,
+            _get_stock_jita_price_map,
             _get_type_market_group_path_map,
-            _compute_effective_sell_unit_price,
-            _build_refined_ore_pricing_context,
-            _get_effective_sell_structure_ids,
-            _get_allowed_type_ids_for_config,
-            _fetch_fuzzwork_prices,
+            _is_material_exchange_enabled,
             _upsert_stock_jita_prices,
-            MAX_ESTIMATE_LIVE_PRICE_LOOKUPS,
         )
 
         if not _is_material_exchange_enabled():
@@ -184,11 +198,22 @@ def _get_buyback_pricing_for_types(type_ids: list[int], location_id: int | None 
         if location_id is None and locations:
             location_id = int(locations[0])
         if location_id not in locations:
-            return buyback_prices, dict.fromkeys(type_ids, "Select a valid buyback location.")
-        allowed = _get_allowed_type_ids_for_config(config, "sell", structure_id=location_id)
+            return buyback_prices, dict.fromkeys(
+                type_ids, "Select a valid buyback location."
+            )
+        allowed = _get_allowed_type_ids_for_config(
+            config, "sell", structure_id=location_id
+        )
 
         price_data = _get_stock_jita_price_map(config=config, type_ids=type_ids)
-        missing = [tid for tid in type_ids if not any(Decimal(str(price_data.get(tid, {}).get(side) or 0)) > 0 for side in ("buy", "sell"))]
+        missing = [
+            tid
+            for tid in type_ids
+            if not any(
+                Decimal(str(price_data.get(tid, {}).get(side) or 0)) > 0
+                for side in ("buy", "sell")
+            )
+        ]
         if missing:
             fetched = _fetch_fuzzwork_prices(missing[:MAX_ESTIMATE_LIVE_PRICE_LOOKUPS])
             if fetched:
@@ -206,7 +231,9 @@ def _get_buyback_pricing_for_types(type_ids: list[int], location_id: int | None 
         )
         ore_reprocessing_map = refined_ore_context["ore_reprocessing_map"]
         ore_portion_size_map = refined_ore_context["ore_portion_size_map"]
-        mineral_effective_sell_prices = refined_ore_context["mineral_effective_sell_prices"]
+        mineral_effective_sell_prices = refined_ore_context[
+            "mineral_effective_sell_prices"
+        ]
 
         for type_id in type_ids:
             if allowed is not None and type_id not in allowed:
@@ -252,7 +279,7 @@ def parse_and_price_loot(
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """
     Parse pasted loot items and fetch market and buyback pricing.
-    
+
     Returns (item_rows, invalid_lines).
     """
     from ..views.material_exchange import _parse_sell_estimate_input
@@ -262,7 +289,7 @@ def parse_and_price_loot(
         return [], invalid_lines
 
     type_ids = [int(row["type_id"]) for row in parsed_rows]
-    
+
     # Fetch Market Prices (Fuzzwork Jita)
     fuzz_prices: dict[int, dict[str, Decimal]] = {}
     try:
@@ -271,7 +298,9 @@ def parse_and_price_loot(
         logger.warning("Failed to fetch Fuzzwork prices: %s", exc)
 
     # Fetch Buyback Prices
-    buyback_price_map, buyback_warnings = _get_buyback_pricing_for_types(type_ids, buyback_location_id)
+    buyback_price_map, buyback_warnings = _get_buyback_pricing_for_types(
+        type_ids, buyback_location_id
+    )
 
     items: list[dict[str, Any]] = []
     for idx, row in enumerate(parsed_rows):
@@ -283,9 +312,11 @@ def parse_and_price_loot(
         m_info = fuzz_prices.get(type_id, {})
         buy_p = _to_decimal(m_info.get("buy", 0))
         sell_p = _to_decimal(m_info.get("sell", 0))
-        
+
         if sell_p > 0 and buy_p > 0:
-            market_unit_price = ((buy_p + sell_p) / Decimal("2")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            market_unit_price = ((buy_p + sell_p) / Decimal("2")).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
         elif sell_p > 0:
             market_unit_price = sell_p
         elif buy_p > 0:
@@ -302,20 +333,26 @@ def parse_and_price_loot(
         else:
             chosen_price = buyback_unit_price
 
-        items.append({
-            "id": f"item_{idx}_{type_id}",
-            "type_id": type_id,
-            "name": type_name,
-            "quantity": quantity,
-            "icon_url": f"https://images.evetech.net/types/{type_id}/icon?size=64",
-            "market_unit_price": float(market_unit_price),
-            "buyback_unit_price": float(buyback_unit_price),
-            "buyback_warning": buyback_warnings.get(type_id, ""),
-            "chosen_unit_price": float(chosen_price),
-            "total_value": float((chosen_price * quantity).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
-            "kept_by_pilot_id": None,
-            "kept_quantity": 0,
-        })
+        items.append(
+            {
+                "id": f"item_{idx}_{type_id}",
+                "type_id": type_id,
+                "name": type_name,
+                "quantity": quantity,
+                "icon_url": f"https://images.evetech.net/types/{type_id}/icon?size=64",
+                "market_unit_price": float(market_unit_price),
+                "buyback_unit_price": float(buyback_unit_price),
+                "buyback_warning": buyback_warnings.get(type_id, ""),
+                "chosen_unit_price": float(chosen_price),
+                "total_value": float(
+                    (chosen_price * quantity).quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP
+                    )
+                ),
+                "kept_by_pilot_id": None,
+                "kept_quantity": 0,
+            }
+        )
 
     return items, invalid_lines
 
@@ -323,7 +360,7 @@ def parse_and_price_loot(
 def fetch_zkillboard_killmail(kill_url_or_id: str) -> dict[str, Any]:
     """
     Fetch killmail details from zKillboard API.
-    
+
     Accepts full URL or raw killmail ID.
     """
     cleaned = str(kill_url_or_id or "").strip()
@@ -356,7 +393,9 @@ def fetch_zkillboard_killmail(kill_url_or_id: str) -> dict[str, Any]:
         data = resp.json()
     except Exception as exc:
         logger.warning("Failed to fetch zKillboard data for %s: %s", kill_id, exc)
-        raise RuntimeError(f"Unable to reach zKillboard for killmail #{kill_id}: {exc}") from exc
+        raise RuntimeError(
+            f"Unable to reach zKillboard for killmail #{kill_id}: {exc}"
+        ) from exc
 
     if not data or not isinstance(data, list) or len(data) == 0:
         raise ValueError(f"zKillboard returned no data for killmail #{kill_id}.")
@@ -387,7 +426,11 @@ def fetch_zkillboard_killmail(kill_url_or_id: str) -> dict[str, Any]:
         "victim_name": victim_char_name,
         "ship_type_id": ship_type_id,
         "ship_name": ship_name,
-        "ship_icon_url": f"https://images.evetech.net/types/{ship_type_id}/render?size=64" if ship_type_id else "",
+        "ship_icon_url": (
+            f"https://images.evetech.net/types/{ship_type_id}/render?size=64"
+            if ship_type_id
+            else ""
+        ),
         "loss_value": float(loss_val),
     }
 
@@ -405,23 +448,23 @@ def calculate_fleet_loot_split(
 ) -> dict[str, Any]:
     """
     Calculate the net settlement distribution for fleet loot and loss reimbursements.
-    
+
     Formula:
-      Gross Loot Value = sum(item.quantity * item.chosen_price)
-      Raw ISK Amount = parsed raw ISK amount (e.g. from Abyssals, Bounties, ESS, or Fleet Wallet)
-      Total Gross Pool = Gross Loot Value + Raw ISK Amount
-      Total Loss Reimbursements = sum(killmail.loss_value)
-      Net Distributable Pot = max(0, Total Gross Pool - Total Loss Reimbursements)
-      Eligible Participants = pilots who have not declined repayment
-      Base Share per Eligible Pilot = Net Distributable Pot / len(Eligible Participants)
-      
-      For each Pilot:
+        Gross Loot Value = sum(item.quantity * item.chosen_price)
+        Raw ISK Amount = parsed raw ISK amount (e.g. from Abyssals, Bounties, ESS, or Fleet Wallet)
+        Total Gross Pool = Gross Loot Value + Raw ISK Amount
+        Total Loss Reimbursements = sum(killmail.loss_value)
+        Net Distributable Pot = max(0, Total Gross Pool - Total Loss Reimbursements)
+        Eligible Participants = pilots who have not declined repayment
+        Base Share per Eligible Pilot = Net Distributable Pot / len(Eligible Participants)
+
+        For each Pilot:
         Reimbursement = sum(killmails for this pilot)
         Kept Items Value = sum(items kept by this pilot)
         Base Share = Base Share (if eligible) else 0
         Net Balance = Base Share + Reimbursement - Kept Items Value
 
-      Bag Man (Liquidator):
+        Bag Man (Liquidator):
         If a Bag Man is designated, they liquidate the unkept loot and handle all
         outgoing payouts to creditors and receive balances owed from debtors.
     """
@@ -430,10 +473,14 @@ def calculate_fleet_loot_split(
     for item in loot_items:
         unit_price = _to_decimal(item.get("chosen_unit_price", 0))
         qty = int(item.get("quantity", 0))
-        gross_loot_value += (unit_price * qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        gross_loot_value += (unit_price * qty).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
 
     raw_isk_dec = _to_decimal(raw_isk_amount)
-    total_gross_pool = (gross_loot_value + raw_isk_dec).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    total_gross_pool = (gross_loot_value + raw_isk_dec).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
 
     # 2. Calculate Total Loss Reimbursements
     total_loss_reimbursements = Decimal("0.00")
@@ -455,23 +502,29 @@ def calculate_fleet_loot_split(
         kept_qty = int(item.get("kept_quantity") or 0)
         unit_price = _to_decimal(item.get("chosen_unit_price", 0))
         if kept_by and kept_qty > 0:
-            val = (unit_price * kept_qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            pilot_kept_values[str(kept_by)] = pilot_kept_values.get(str(kept_by), Decimal("0.00")) + val
+            val = (unit_price * kept_qty).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+            pilot_kept_values[str(kept_by)] = (
+                pilot_kept_values.get(str(kept_by), Decimal("0.00")) + val
+            )
             total_kept_value += val
 
     liquidated_loot_value = max(Decimal("0.00"), gross_loot_value - total_kept_value)
 
     # 4. Calculate Net Distributable Pot
-    net_distributable_pot = max(Decimal("0.00"), total_gross_pool - total_loss_reimbursements)
+    net_distributable_pot = max(
+        Decimal("0.00"), total_gross_pool - total_loss_reimbursements
+    )
 
     # 5. Eligible (Non-declined) Pilots
     eligible_pilots = [p for p in pilots if not p.get("declined", False)]
     eligible_count = len(eligible_pilots)
 
     if eligible_count > 0:
-        base_share_per_pilot = (net_distributable_pot / Decimal(str(eligible_count))).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
+        base_share_per_pilot = (
+            net_distributable_pot / Decimal(str(eligible_count))
+        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     else:
         base_share_per_pilot = Decimal("0.00")
 
@@ -484,8 +537,8 @@ def calculate_fleet_loot_split(
 
     # 7. Build Breakdown per Pilot
     pilot_settlements: list[dict[str, Any]] = []
-    debtors: list[dict[str, Any]] = []   # owe money (net_balance < 0)
-    creditors: list[dict[str, Any]] = [] # receive money (net_balance > 0)
+    debtors: list[dict[str, Any]] = []  # owe money (net_balance < 0)
+    creditors: list[dict[str, Any]] = []  # receive money (net_balance > 0)
 
     bag_man_name: str | None = None
 
@@ -501,7 +554,9 @@ def calculate_fleet_loot_split(
         pilot_reimb = pilot_reimbursements.get(p_id, Decimal("0.00"))
         pilot_kept = pilot_kept_values.get(p_id, Decimal("0.00"))
 
-        net_balance = (pilot_base + pilot_reimb - pilot_kept).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        net_balance = (pilot_base + pilot_reimb - pilot_kept).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
 
         payout_received = max(Decimal("0.00"), net_balance)
         amount_owed = max(Decimal("0.00"), -net_balance)
@@ -520,7 +575,15 @@ def calculate_fleet_loot_split(
             "net_balance": float(net_balance),
             "payout_received": float(payout_received),
             "amount_owed": float(amount_owed),
-            "status": "declined" if is_declined else ("receives" if net_balance > 0 else ("owes" if net_balance < 0 else "even")),
+            "status": (
+                "declined"
+                if is_declined
+                else (
+                    "receives"
+                    if net_balance > 0
+                    else ("owes" if net_balance < 0 else "even")
+                )
+            ),
         }
         pilot_settlements.append(settlement_entry)
 
@@ -539,26 +602,34 @@ def calculate_fleet_loot_split(
                 continue
             if p["payout_received"] > 0:
                 payout_dec = Decimal(str(p["payout_received"]))
-                transfers.append({
-                    "from_pilot": bag_man_name,
-                    "to_pilot": p["name"],
-                    "amount": float(payout_dec),
-                    "formatted_amount": f"{payout_dec:,.2f} ISK",
-                    "type": "payout",
-                })
+                transfers.append(
+                    {
+                        "from_pilot": bag_man_name,
+                        "to_pilot": p["name"],
+                        "amount": float(payout_dec),
+                        "formatted_amount": f"{payout_dec:,.2f} ISK",
+                        "type": "payout",
+                    }
+                )
             elif p["amount_owed"] > 0:
                 owed_dec = Decimal(str(p["amount_owed"]))
-                transfers.append({
-                    "from_pilot": p["name"],
-                    "to_pilot": bag_man_name,
-                    "amount": float(owed_dec),
-                    "formatted_amount": f"{owed_dec:,.2f} ISK",
-                    "type": "debt_collection",
-                })
+                transfers.append(
+                    {
+                        "from_pilot": p["name"],
+                        "to_pilot": bag_man_name,
+                        "amount": float(owed_dec),
+                        "formatted_amount": f"{owed_dec:,.2f} ISK",
+                        "type": "debt_collection",
+                    }
+                )
     else:
         # Direct peer-to-peer transfer matching algorithm
-        d_list = [{"id": d["id"], "name": d["name"], "amount": d["amount"]} for d in debtors]
-        c_list = [{"id": c["id"], "name": c["name"], "amount": c["amount"]} for c in creditors]
+        d_list = [
+            {"id": d["id"], "name": d["name"], "amount": d["amount"]} for d in debtors
+        ]
+        c_list = [
+            {"id": c["id"], "name": c["name"], "amount": c["amount"]} for c in creditors
+        ]
 
         d_idx = 0
         c_idx = 0
@@ -568,13 +639,19 @@ def calculate_fleet_loot_split(
 
             transfer_amount = min(debtor["amount"], creditor["amount"])
             if transfer_amount > Decimal("0.00"):
-                transfers.append({
-                    "from_pilot": debtor["name"],
-                    "to_pilot": creditor["name"],
-                    "amount": float(transfer_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
-                    "formatted_amount": f"{transfer_amount:,.2f} ISK",
-                    "type": "p2p",
-                })
+                transfers.append(
+                    {
+                        "from_pilot": debtor["name"],
+                        "to_pilot": creditor["name"],
+                        "amount": float(
+                            transfer_amount.quantize(
+                                Decimal("0.01"), rounding=ROUND_HALF_UP
+                            )
+                        ),
+                        "formatted_amount": f"{transfer_amount:,.2f} ISK",
+                        "type": "p2p",
+                    }
+                )
                 debtor["amount"] -= transfer_amount
                 creditor["amount"] -= transfer_amount
 
@@ -645,34 +722,46 @@ def _generate_discord_summary(
     raw_isk_amount: Decimal = Decimal("0.00"),
 ) -> str:
     """Generate Markdown export formatted for Discord."""
-    total_gross = (gross_loot_value + raw_isk_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    total_gross = (gross_loot_value + raw_isk_amount).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
     lines = [
         "**__FLEET LOOT & REIMBURSEMENT SUMMARY__**",
     ]
     if raw_isk_amount > 0 and gross_loot_value > 0:
-        lines.extend([
-            f"**Gross Loot Value:** `{gross_loot_value:,.2f} ISK`",
-            f"**Raw ISK / Bounty Pool:** `{raw_isk_amount:,.2f} ISK`",
-            f"**Total Gross Pool:** `{total_gross:,.2f} ISK`",
-        ])
+        lines.extend(
+            [
+                f"**Gross Loot Value:** `{gross_loot_value:,.2f} ISK`",
+                f"**Raw ISK / Bounty Pool:** `{raw_isk_amount:,.2f} ISK`",
+                f"**Total Gross Pool:** `{total_gross:,.2f} ISK`",
+            ]
+        )
     elif raw_isk_amount > 0:
         lines.append(f"**Raw ISK Pool:** `{raw_isk_amount:,.2f} ISK`")
     else:
         lines.append(f"**Gross Loot Value:** `{gross_loot_value:,.2f} ISK`")
 
-    lines.extend([
-        f"**Ship Losses Reimbursed:** `{total_loss_reimbursements:,.2f} ISK`",
-        f"**Net Distributable Pot:** `{net_distributable_pot:,.2f} ISK`",
-        f"**Base Share Per Pilot:** `{base_share_per_pilot:,.2f} ISK`",
-    ])
+    lines.extend(
+        [
+            f"**Ship Losses Reimbursed:** `{total_loss_reimbursements:,.2f} ISK`",
+            f"**Net Distributable Pot:** `{net_distributable_pot:,.2f} ISK`",
+            f"**Base Share Per Pilot:** `{base_share_per_pilot:,.2f} ISK`",
+        ]
+    )
 
     if bag_man_name:
         if raw_isk_amount > 0 and liquidated_loot_value > 0:
-            lines.append(f"**Bag Man (Liquidator):** `{bag_man_name}` *(Liquidating `{liquidated_loot_value:,.2f} ISK` loot + `{raw_isk_amount:,.2f} ISK` raw ISK)*")
+            lines.append(
+                f"**Bag Man (Liquidator):** `{bag_man_name}` *(Liquidating `{liquidated_loot_value:,.2f} ISK` loot + `{raw_isk_amount:,.2f} ISK` raw ISK)*"
+            )
         elif raw_isk_amount > 0:
-            lines.append(f"**Bag Man (Liquidator):** `{bag_man_name}` *(Holding `{raw_isk_amount:,.2f} ISK` raw ISK)*")
+            lines.append(
+                f"**Bag Man (Liquidator):** `{bag_man_name}` *(Holding `{raw_isk_amount:,.2f} ISK` raw ISK)*"
+            )
         else:
-            lines.append(f"**Bag Man (Liquidator):** `{bag_man_name}` *(Liquidating `{liquidated_loot_value:,.2f} ISK`)*")
+            lines.append(
+                f"**Bag Man (Liquidator):** `{bag_man_name}` *(Liquidating `{liquidated_loot_value:,.2f} ISK`)*"
+            )
 
     lines.append("")
     lines.append("**__PILOT PAYOUTS__**")
@@ -684,9 +773,13 @@ def _generate_discord_summary(
         if p["declined"]:
             lines.append(f"• **{name}**{bm_tag}{alts_str}: `Declined Share` (0.00 ISK)")
         elif p["net_balance"] > 0:
-            lines.append(f"• **{name}**{bm_tag}{alts_str}: **Receives `{p['payout_received']:,.2f} ISK`**")
+            lines.append(
+                f"• **{name}**{bm_tag}{alts_str}: **Receives `{p['payout_received']:,.2f} ISK`**"
+            )
         elif p["net_balance"] < 0:
-            lines.append(f"• **{name}**{bm_tag}{alts_str}: **Kept Item(s) — Owes `{p['amount_owed']:,.2f} ISK`**")
+            lines.append(
+                f"• **{name}**{bm_tag}{alts_str}: **Kept Item(s) — Owes `{p['amount_owed']:,.2f} ISK`**"
+            )
         else:
             lines.append(f"• **{name}**{bm_tag}{alts_str}: `Even` (0.00 ISK)")
 
@@ -697,7 +790,9 @@ def _generate_discord_summary(
         else:
             lines.append("**__SETTLEMENT TRANSFERS (WHO PAYS WHOM)__**")
         for t in transfers:
-            lines.append(f"• **{t['from_pilot']}** ➔ Pay `{t['formatted_amount']}` to **{t['to_pilot']}**")
+            lines.append(
+                f"• **{t['from_pilot']}** ➔ Pay `{t['formatted_amount']}` to **{t['to_pilot']}**"
+            )
 
     return "\n".join(lines)
 
@@ -714,34 +809,46 @@ def _generate_ingame_summary(
     raw_isk_amount: Decimal = Decimal("0.00"),
 ) -> str:
     """Generate clean text summary for EVE In-Game Mail or Fleet Chat."""
-    total_gross = (gross_loot_value + raw_isk_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    total_gross = (gross_loot_value + raw_isk_amount).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
     lines = [
         "=== FLEET LOOT & REIMBURSEMENT SPLIT ===",
     ]
     if raw_isk_amount > 0 and gross_loot_value > 0:
-        lines.extend([
-            f"Gross Loot: {gross_loot_value:,.2f} ISK",
-            f"Raw ISK Pool: {raw_isk_amount:,.2f} ISK",
-            f"Total Gross Pool: {total_gross:,.2f} ISK",
-        ])
+        lines.extend(
+            [
+                f"Gross Loot: {gross_loot_value:,.2f} ISK",
+                f"Raw ISK Pool: {raw_isk_amount:,.2f} ISK",
+                f"Total Gross Pool: {total_gross:,.2f} ISK",
+            ]
+        )
     elif raw_isk_amount > 0:
         lines.append(f"Raw ISK Pool: {raw_isk_amount:,.2f} ISK")
     else:
         lines.append(f"Gross Loot: {gross_loot_value:,.2f} ISK")
 
-    lines.extend([
-        f"Ship Loss Reimbursements: {total_loss_reimbursements:,.2f} ISK",
-        f"Net Pot: {net_distributable_pot:,.2f} ISK",
-        f"Base Share: {base_share_per_pilot:,.2f} ISK",
-    ])
+    lines.extend(
+        [
+            f"Ship Loss Reimbursements: {total_loss_reimbursements:,.2f} ISK",
+            f"Net Pot: {net_distributable_pot:,.2f} ISK",
+            f"Base Share: {base_share_per_pilot:,.2f} ISK",
+        ]
+    )
 
     if bag_man_name:
         if raw_isk_amount > 0 and liquidated_loot_value > 0:
-            lines.append(f"Bag Man (Liquidator): {bag_man_name} (Liquidating {liquidated_loot_value:,.2f} ISK loot + {raw_isk_amount:,.2f} ISK raw ISK)")
+            lines.append(
+                f"Bag Man (Liquidator): {bag_man_name} (Liquidating {liquidated_loot_value:,.2f} ISK loot + {raw_isk_amount:,.2f} ISK raw ISK)"
+            )
         elif raw_isk_amount > 0:
-            lines.append(f"Bag Man (Liquidator): {bag_man_name} (Holding {raw_isk_amount:,.2f} ISK raw ISK)")
+            lines.append(
+                f"Bag Man (Liquidator): {bag_man_name} (Holding {raw_isk_amount:,.2f} ISK raw ISK)"
+            )
         else:
-            lines.append(f"Bag Man (Liquidator): {bag_man_name} (Liquidating {liquidated_loot_value:,.2f} ISK)")
+            lines.append(
+                f"Bag Man (Liquidator): {bag_man_name} (Liquidating {liquidated_loot_value:,.2f} ISK)"
+            )
 
     lines.append("")
     lines.append("--- PAYOUTS ---")
@@ -754,7 +861,9 @@ def _generate_ingame_summary(
         elif p["net_balance"] > 0:
             lines.append(f"{name}{bm_tag}: Receives {p['payout_received']:,.2f} ISK")
         elif p["net_balance"] < 0:
-            lines.append(f"{name}{bm_tag}: Kept Items -> Owes {p['amount_owed']:,.2f} ISK")
+            lines.append(
+                f"{name}{bm_tag}: Kept Items -> Owes {p['amount_owed']:,.2f} ISK"
+            )
         else:
             lines.append(f"{name}{bm_tag}: Even (0.00 ISK)")
 
@@ -765,6 +874,8 @@ def _generate_ingame_summary(
         else:
             lines.append("--- DIRECT TRANSFERS ---")
         for t in transfers:
-            lines.append(f"Transfer {t['formatted_amount']} from {t['from_pilot']} to {t['to_pilot']}")
+            lines.append(
+                f"Transfer {t['formatted_amount']} from {t['from_pilot']} to {t['to_pilot']}"
+            )
 
     return "\n".join(lines)

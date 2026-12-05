@@ -15,6 +15,7 @@ from django.urls import resolve, reverse
 from allianceauth.authentication.models import CharacterOwnership, UserProfile
 from allianceauth.eveonline.models import EveCharacter
 
+# AA Example App
 from indy_hub.auth_hooks import FleetLootSplitMenu, IndyHubMenu
 from indy_hub.services.loot_splitter import (
     calculate_fleet_loot_split,
@@ -24,7 +25,12 @@ from indy_hub.services.loot_splitter import (
 )
 
 
-def create_user_with_chars(username: str, main_id: int, main_name: str, alt_tuples: list[tuple[int, str]] | None = None) -> tuple[User, EveCharacter, list[EveCharacter]]:
+def create_user_with_chars(
+    username: str,
+    main_id: int,
+    main_name: str,
+    alt_tuples: list[tuple[int, str]] | None = None,
+) -> tuple[User, EveCharacter, list[EveCharacter]]:
     user = User.objects.create_user(username=username, password="password123")
     main_char, _ = EveCharacter.objects.get_or_create(
         character_id=main_id,
@@ -85,7 +91,7 @@ class FleetLootSplitterServiceTests(TestCase):
         pilots = resolve_fleet_pilots(input_text)
 
         self.assertEqual(len(pilots), 3)
-        
+
         # Alpha should be grouped with alts
         alpha_pilot = next(p for p in pilots if p["name"] == "Pilot Alpha")
         self.assertEqual(alpha_pilot["character_id"], 1001)
@@ -111,7 +117,11 @@ class FleetLootSplitterServiceTests(TestCase):
                 "pyerite": 35,
                 "damage control ii": 2048,
             }
-            return {str(v).strip().lower(): mapping.get(str(v).strip().lower()) for v in values}
+            return {
+                str(v).strip().lower(): mapping.get(str(v).strip().lower())
+                for v in values
+            }
+
         mock_resolve.side_effect = resolve_side_effect
 
         # Multi-column cargo window
@@ -126,13 +136,17 @@ class FleetLootSplitterServiceTests(TestCase):
 
         # Single item name without quantity
         single_item_lines = "Damage Control II"
-        items, invalid = parse_and_price_loot(single_item_lines, valuation_mode="market")
+        items, invalid = parse_and_price_loot(
+            single_item_lines, valuation_mode="market"
+        )
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["type_id"], 2048)
         self.assertEqual(items[0]["quantity"], 1)
 
         # Multiplier and parenthesized formats
-        mult_lines = "1x Tritanium\nPyerite x100,000\nTritanium (500000)\n[Pyerite, 2000]"
+        mult_lines = (
+            "1x Tritanium\nPyerite x100,000\nTritanium (500000)\n[Pyerite, 2000]"
+        )
         items, invalid = parse_and_price_loot(mult_lines, valuation_mode="market")
         self.assertEqual(len(items), 2)
         trit = next(i for i in items if i["type_id"] == 34)
@@ -156,7 +170,7 @@ class FleetLootSplitterServiceTests(TestCase):
 
         self.assertEqual(len(items), 2)
         self.assertEqual(invalid, ["Invalid Line"])
-        
+
         # Jita split for 34 is (5 + 7) / 2 = 6.00
         item_34 = next(i for i in items if i["type_id"] == 34)
         self.assertEqual(item_34["chosen_unit_price"], 6.0)
@@ -164,21 +178,70 @@ class FleetLootSplitterServiceTests(TestCase):
 
     @patch("indy_hub.views.material_exchange._build_refined_ore_pricing_context")
     @patch("indy_hub.views.material_exchange._compute_effective_sell_unit_price")
-    @patch("indy_hub.views.material_exchange._get_type_market_group_path_map", return_value={})
-    @patch("indy_hub.views.material_exchange._get_container_price_override_maps", return_value=({}, {}))
-    @patch("indy_hub.views.material_exchange._get_market_group_price_override_maps", return_value=({}, {}))
-    @patch("indy_hub.views.material_exchange._get_item_price_override_maps", return_value=({}, {}))
+    @patch(
+        "indy_hub.views.material_exchange._get_type_market_group_path_map",
+        return_value={},
+    )
+    @patch(
+        "indy_hub.views.material_exchange._get_container_price_override_maps",
+        return_value=({}, {}),
+    )
+    @patch(
+        "indy_hub.views.material_exchange._get_market_group_price_override_maps",
+        return_value=({}, {}),
+    )
+    @patch(
+        "indy_hub.views.material_exchange._get_item_price_override_maps",
+        return_value=({}, {}),
+    )
     @patch("indy_hub.views.material_exchange._get_stock_jita_price_map")
     @patch("indy_hub.views.material_exchange._get_allowed_type_ids_for_config")
-    @patch("indy_hub.views.material_exchange._get_effective_sell_structure_ids", return_value=[10, 20])
+    @patch(
+        "indy_hub.views.material_exchange._get_effective_sell_structure_ids",
+        return_value=[10, 20],
+    )
     @patch("indy_hub.views.material_exchange._get_material_exchange_config")
-    @patch("indy_hub.views.material_exchange._is_material_exchange_enabled", return_value=True)
-    @patch("indy_hub.services.loot_splitter.fetch_fuzzwork_prices", return_value={34: {"buy": 100, "sell": 100}, 35: {"buy": 100, "sell": 100}})
-    @patch("indy_hub.views.material_exchange._parse_sell_estimate_input", return_value=([{"type_id": 34, "quantity": 2}, {"type_id": 35, "quantity": 1}], []))
-    def test_buyback_location_acceptance_and_no_market_fallback(self, parse, fuzz, enabled, config, locations, allowed, prices, item_overrides, group_overrides, container_overrides, paths, compute, ore):
+    @patch(
+        "indy_hub.views.material_exchange._is_material_exchange_enabled",
+        return_value=True,
+    )
+    @patch(
+        "indy_hub.services.loot_splitter.fetch_fuzzwork_prices",
+        return_value={34: {"buy": 100, "sell": 100}, 35: {"buy": 100, "sell": 100}},
+    )
+    @patch(
+        "indy_hub.views.material_exchange._parse_sell_estimate_input",
+        return_value=(
+            [{"type_id": 34, "quantity": 2}, {"type_id": 35, "quantity": 1}],
+            [],
+        ),
+    )
+    def test_buyback_location_acceptance_and_no_market_fallback(
+        self,
+        parse,
+        fuzz,
+        enabled,
+        config,
+        locations,
+        allowed,
+        prices,
+        item_overrides,
+        group_overrides,
+        container_overrides,
+        paths,
+        compute,
+        ore,
+    ):
         allowed.return_value = {34}
-        prices.return_value = {34: {"buy": 100, "sell": 100}, 35: {"buy": 100, "sell": 100}}
-        ore.return_value = {"ore_reprocessing_map": {}, "ore_portion_size_map": {}, "mineral_effective_sell_prices": {}}
+        prices.return_value = {
+            34: {"buy": 100, "sell": 100},
+            35: {"buy": 100, "sell": 100},
+        }
+        ore.return_value = {
+            "ore_reprocessing_map": {},
+            "ore_portion_size_map": {},
+            "mineral_effective_sell_prices": {},
+        }
         compute.return_value = (Decimal("73.50"), None, False)
 
         items, _ = parse_and_price_loot("loot", buyback_location_id=20)
@@ -220,12 +283,12 @@ class FleetLootSplitterServiceTests(TestCase):
     def test_calculate_fleet_loot_split_exact_user_example(self):
         """
         User Example:
-          - 4 pilots: P1, P2, P3 (lost Squall 30M), P4 (elected to receive 150M item)
-          - Total loot: 150M
-          - Reimbursement: 30M
-          - Distributable pool: 120M (150M - 30M)
-          - 4 eligible pilots -> 30M base share each
-          - Payouts:
+            - 4 pilots: P1, P2, P3 (lost Squall 30M), P4 (elected to receive 150M item)
+            - Total loot: 150M
+            - Reimbursement: 30M
+            - Distributable pool: 120M (150M - 30M)
+            - 4 eligible pilots -> 30M base share each
+            - Payouts:
             P1: 30M
             P2: 30M
             P3: 60M (30M base + 30M reimbursement)
@@ -273,7 +336,7 @@ class FleetLootSplitterServiceTests(TestCase):
         self.assertEqual(summary["base_share_per_pilot"], 30000000.0)
 
         p_map = {p["id"]: p for p in result["pilots"]}
-        
+
         # P1: 30M
         self.assertEqual(p_map["p1"]["payout_received"], 30000000.0)
         self.assertEqual(p_map["p1"]["amount_owed"], 0.0)
@@ -303,7 +366,7 @@ class FleetLootSplitterServiceTests(TestCase):
         """Test calculation when one pilot opts out / declines payout."""
         pilots = [
             {"id": "p1", "name": "Pilot 1", "declined": False},
-            {"id": "p2", "name": "Pilot 2", "declined": True}, # opted out
+            {"id": "p2", "name": "Pilot 2", "declined": True},  # opted out
             {"id": "p3", "name": "Pilot 3", "declined": False},
         ]
         loot_items = [
@@ -336,6 +399,7 @@ class FleetLootSplitterServiceTests(TestCase):
 
     def test_to_decimal_shorthand_support(self):
         """Test _to_decimal converts human strings like 150m, 1.5b, 50k."""
+        # AA Example App
         from indy_hub.services.loot_splitter import _to_decimal
 
         self.assertEqual(_to_decimal("150m"), Decimal("150000000.00"))
@@ -352,7 +416,9 @@ class FleetLootSplitterServiceTests(TestCase):
             {"id": "p2", "name": "Pilot 2", "declined": True},
         ]
         loot_items = [{"id": "i1", "quantity": 1, "chosen_unit_price": 50000000.0}]
-        result = calculate_fleet_loot_split(pilots=pilots, loot_items=loot_items, killmails=[])
+        result = calculate_fleet_loot_split(
+            pilots=pilots, loot_items=loot_items, killmails=[]
+        )
         self.assertEqual(result["summary"]["eligible_pilots_count"], 0)
         self.assertEqual(result["summary"]["base_share_per_pilot"], 0.0)
 
@@ -364,7 +430,9 @@ class FleetLootSplitterServiceTests(TestCase):
         ]
         loot_items = [{"id": "i1", "quantity": 1, "chosen_unit_price": 20000000.0}]
         killmails = [{"id": "km1", "loss_value": 50000000.0, "assigned_pilot_id": "p1"}]
-        result = calculate_fleet_loot_split(pilots=pilots, loot_items=loot_items, killmails=killmails)
+        result = calculate_fleet_loot_split(
+            pilots=pilots, loot_items=loot_items, killmails=killmails
+        )
         self.assertEqual(result["summary"]["net_distributable_pot"], 0.0)
         self.assertEqual(result["summary"]["base_share_per_pilot"], 0.0)
 
@@ -377,7 +445,13 @@ class FleetLootSplitterServiceTests(TestCase):
         ]
         # 300M total loot, none kept -> 100M split each
         loot_items = [
-            {"id": "i1", "quantity": 1, "chosen_unit_price": 300000000.0, "kept_by_pilot_id": None, "kept_quantity": 0}
+            {
+                "id": "i1",
+                "quantity": 1,
+                "chosen_unit_price": 300000000.0,
+                "kept_by_pilot_id": None,
+                "kept_quantity": 0,
+            }
         ]
         killmails = []
 
@@ -421,8 +495,20 @@ class FleetLootSplitterServiceTests(TestCase):
         ]
         # Item 1: 150M kept by Pilot 3. Item 2: 150M unkept (liquidated by Bag Man). Total 300M gross pot -> 100M each.
         loot_items = [
-            {"id": "i1", "quantity": 1, "chosen_unit_price": 150000000.0, "kept_by_pilot_id": "p3", "kept_quantity": 1},
-            {"id": "i2", "quantity": 1, "chosen_unit_price": 150000000.0, "kept_by_pilot_id": None, "kept_quantity": 0},
+            {
+                "id": "i1",
+                "quantity": 1,
+                "chosen_unit_price": 150000000.0,
+                "kept_by_pilot_id": "p3",
+                "kept_quantity": 1,
+            },
+            {
+                "id": "i2",
+                "quantity": 1,
+                "chosen_unit_price": 150000000.0,
+                "kept_by_pilot_id": None,
+                "kept_quantity": 0,
+            },
         ]
         killmails = []
 
@@ -441,12 +527,16 @@ class FleetLootSplitterServiceTests(TestCase):
         # Transfers: Bag Man pays P2 100M, and P3 pays Bag Man 50M
         transfers = result["transfers"]
         self.assertEqual(len(transfers), 2)
-        p2_transfer = next(t for t in transfers if t["to_pilot"] == "Pilot 2 (Survivor)")
+        p2_transfer = next(
+            t for t in transfers if t["to_pilot"] == "Pilot 2 (Survivor)"
+        )
         self.assertEqual(p2_transfer["from_pilot"], "Pilot 1 (Bag Man)")
         self.assertEqual(p2_transfer["amount"], 100000000.0)
         self.assertEqual(p2_transfer["type"], "payout")
 
-        p3_transfer = next(t for t in transfers if t["from_pilot"] == "Pilot 3 (Kept Item)")
+        p3_transfer = next(
+            t for t in transfers if t["from_pilot"] == "Pilot 3 (Kept Item)"
+        )
         self.assertEqual(p3_transfer["to_pilot"], "Pilot 1 (Bag Man)")
         self.assertEqual(p3_transfer["amount"], 50000000.0)
         self.assertEqual(p3_transfer["type"], "debt_collection")
@@ -454,12 +544,20 @@ class FleetLootSplitterServiceTests(TestCase):
 
 class FleetLootSplitterViewTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(username="fleetleader", password="password123")
+        self.user = User.objects.create_user(
+            username="fleetleader", password="password123"
+        )
         char, _ = EveCharacter.objects.get_or_create(
             character_id=9001,
-            defaults={"character_name": "Fleet Leader", "corporation_id": 2001, "corporation_name": "Test"},
+            defaults={
+                "character_name": "Fleet Leader",
+                "corporation_id": 2001,
+                "corporation_name": "Test",
+            },
         )
-        CharacterOwnership.objects.create(user=self.user, character=char, owner_hash="h1")
+        CharacterOwnership.objects.create(
+            user=self.user, character=char, owner_hash="h1"
+        )
         profile, _ = UserProfile.objects.get_or_create(user=self.user)
         profile.main_character = char
         profile.save()
@@ -477,7 +575,9 @@ class FleetLootSplitterViewTests(TestCase):
         self.assertContains(response, "copy-inline-btn")
 
     def test_loot_split_page_denied_without_permission(self):
-        user_no_perm = User.objects.create_user(username="nopermuser", password="password123")
+        user_no_perm = User.objects.create_user(
+            username="nopermuser", password="password123"
+        )
         # Give only can_access_indy_hub, NOT can_access_loot_splitter
         indy_perm = Permission.objects.get(codename="can_access_indy_hub")
         user_no_perm.user_permissions.add(indy_perm)
@@ -538,7 +638,9 @@ class FleetLootSplitterViewTests(TestCase):
                 {"id": "p1", "name": "Pilot 1", "declined": False},
                 {"id": "p2", "name": "Pilot 2", "declined": False},
             ],
-            "loot_items": [{"id": "i1", "quantity": 1, "chosen_unit_price": 20000000.0}],
+            "loot_items": [
+                {"id": "i1", "quantity": 1, "chosen_unit_price": 20000000.0}
+            ],
             "raw_isk_amount": "80m",
             "killmails": [],
             "valuation_mode": "buyback",
@@ -560,9 +662,7 @@ class FleetLootSplitterViewTests(TestCase):
             {"id": "p2", "name": "Pilot 2", "declined": False},
             {"id": "p3", "name": "Pilot 3", "declined": False},
         ]
-        loot_items = [
-            {"id": "i1", "quantity": 1, "chosen_unit_price": 100000000.0}
-        ]
+        loot_items = [{"id": "i1", "quantity": 1, "chosen_unit_price": 100000000.0}]
         result = calculate_fleet_loot_split(
             pilots=pilots,
             loot_items=loot_items,
@@ -621,9 +721,7 @@ class FleetLootSplitterViewTests(TestCase):
             {"id": "p2", "name": "Pilot 2"},
             {"id": "p3", "name": "Pilot 3"},
         ]
-        killmails = [
-            {"id": "km1", "loss_value": 30000000.0, "assigned_pilot_id": "p2"}
-        ]
+        killmails = [{"id": "km1", "loss_value": 30000000.0, "assigned_pilot_id": "p2"}]
         result = calculate_fleet_loot_split(
             pilots=pilots,
             loot_items=[],
@@ -659,7 +757,9 @@ class FleetLootSplitterViewTests(TestCase):
 class FleetLootSplitMenuTests(TestCase):
     def setUp(self):
         self.factory = RequestFactory()
-        self.user = User.objects.create_user(username="menuuser", password="password123")
+        self.user = User.objects.create_user(
+            username="menuuser", password="password123"
+        )
         self.perm = Permission.objects.get(codename="can_access_loot_splitter")
 
     def test_menu_renders_for_authorized_user(self):

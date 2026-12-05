@@ -65,21 +65,27 @@ class CraftMaterialQuantityTests(SimpleTestCase):
 class MultiProductBOMCalculationTests(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        # Django
         from django.db import connection
+
         with connection.cursor() as cursor:
             for model_cls in [ItemCategory, ItemGroup, ItemType]:
                 table = model_cls._meta.db_table
                 for field in model_cls._meta.fields:
                     col = field.column
                     try:
-                        cursor.execute(f"ALTER TABLE {table} ADD COLUMN {col} varchar(255);")
+                        cursor.execute(
+                            f"ALTER TABLE {table} ADD COLUMN {col} varchar(255);"
+                        )
                     except Exception:
                         pass
         super().setUpClass()
 
     @classmethod
     def setUpTestData(cls) -> None:
-        category, _ = ItemCategory.objects.get_or_create(id=9901, defaults={"name": "Ship"})
+        category, _ = ItemCategory.objects.get_or_create(
+            id=9901, defaults={"name": "Ship"}
+        )
         group, _ = ItemGroup.objects.get_or_create(
             id=9902, defaults={"name": "Cruisers", "category": category}
         )
@@ -383,7 +389,9 @@ class MultiProductBOMCalculationTests(TestCase):
         self.assertIn(90010, payload["recipe_map"])
         rec = payload["recipe_map"][90010]
         self.assertEqual(rec["produced_per_cycle"], 10)
-        rec_inputs = {inp["type_id"]: inp["quantity"] for inp in rec["inputs_per_cycle"]}
+        rec_inputs = {
+            inp["type_id"]: inp["quantity"] for inp in rec["inputs_per_cycle"]
+        }
         self.assertEqual(rec_inputs[90020], 100)
         self.assertEqual(rec_inputs[90021], 50)
 
@@ -399,7 +407,9 @@ class MultiProductBOMCalculationTests(TestCase):
             (90002, True): 50000.0,
             (90004, True): 40000.0,
         }
-        payload = build_multi_product_materials_tree(manifest, custom_prices=custom_prices)
+        payload = build_multi_product_materials_tree(
+            manifest, custom_prices=custom_prices
+        )
 
         breakdown = payload["per_product_breakdown"]
         self.assertEqual(len(breakdown), 2)
@@ -465,7 +475,9 @@ class MultiProductBOMCalculationTests(TestCase):
         # Isogen: 3 cycles * 50 from Tier 1 = 150
         self.assertEqual(cons_mats[90022]["quantity"], 150)
 
-    def test_large_manifest_and_many_craftable_nodes_exceeding_iteration_cap(self) -> None:
+    def test_large_manifest_and_many_craftable_nodes_exceeding_iteration_cap(
+        self,
+    ) -> None:
         """
         Verify that a large basket with many distinct products and craftables completes
         without hitting any iteration cap or dropping/truncating materials.
@@ -628,7 +640,7 @@ class MultiProductBOMCalculationTests(TestCase):
         # Sub Component produces 10 per cycle.
         # Separately: Product 1 needs ceil(4/10) = 1 cycle (10 units), Product 2 needs ceil(4/10) = 1 cycle (10 units) -> Total 2 cycles (20 units produced, 12 surplus)
         # Pooled: Total needed = 8 units -> ceil(8/10) = 1 cycle (10 units produced, 2 surplus), saving 1 cycle (50% raw material reduction!).
-        
+
         # Using Cruiser A (10 comp X) and Cruiser B (15 comp X):
         # Separately:
         # - Cruiser A (1 run): 10 Comp X -> ceil(10/10) = 1 cycle
@@ -640,19 +652,17 @@ class MultiProductBOMCalculationTests(TestCase):
         # Now if Cruiser A needs 3 Comp X and Cruiser B needs 4 Comp X:
         # Separately: ceil(3/10) = 1 cycle (10) + ceil(4/10) = 1 cycle (10) = 2 cycles (20 produced)
         # Pooled: ceil(7/10) = 1 cycle (10 produced) -> 1 cycle saved!
-        
-        manifest_separate_1 = [{"blueprint_type_id": 90061, "runs": 1, "me": 0}]  # Cruiser C needs 3 Tier 1 (produces 5/cycle) -> 1 cycle
-        manifest_separate_2 = [{"blueprint_type_id": 90061, "runs": 1, "me": 0}]  # Another Cruiser C needs 3 Tier 1 -> 1 cycle
-        manifest_pooled = [{"blueprint_type_id": 90061, "runs": 2, "me": 0}]      # 2 Cruiser C need 6 Tier 1 -> ceil(6/5) = 2 cycles
-        
+
         # When Cruiser C needs 1 run (3 units) and Battleship needs 1 unit:
         # Cruiser C needs 3 units of Tier 1 -> separate = ceil(3/5) = 1 cycle (5 units)
         # If we have 1 run of Cruiser C and 1 run of a component needing 1 unit of Tier 1:
         # Total needed = 4 units -> pooled = ceil(4/5) = 1 cycle (5 units produced, 1 surplus) vs 2 cycles if run in isolation.
-        payload = build_multi_product_materials_tree([
-            {"blueprint_type_id": 90061, "runs": 1, "me": 0},
-            {"blueprint_type_id": 90061, "runs": 1, "me": 0},
-        ])
+        payload = build_multi_product_materials_tree(
+            [
+                {"blueprint_type_id": 90061, "runs": 1, "me": 0},
+                {"blueprint_type_id": 90061, "runs": 1, "me": 0},
+            ]
+        )
         cons_mats = {m["type_id"]: m for m in payload["consolidated_materials"]}
         # Total Cruiser C runs = 2, total Tier 1 needed = 6 -> cycles = 2, produced = 10, surplus = 4
         self.assertEqual(cons_mats[90050]["quantity"], 6)

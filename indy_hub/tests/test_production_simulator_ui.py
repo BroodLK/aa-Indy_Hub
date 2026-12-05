@@ -436,11 +436,20 @@ class CraftBuybackAndMaterialExchangeBuyTests(SimpleTestCase):
         self.assertIn('id="createBuybackOrderStickyBtn"', self.template)
         self.assertIn("getRefineRateValue", self.script)
         self.assertIn("setRefineRateValue", self.script)
-        self.assertIn("craft-buyback-sticky-bar", (STATIC / "css" / "craft_bp.css").read_text(encoding="utf-8"))
+        self.assertIn(
+            "craft-buyback-sticky-bar",
+            (STATIC / "css" / "craft_bp.css").read_text(encoding="utf-8"),
+        )
 
     def test_craft_template_disables_buyback_buttons_by_default(self) -> None:
-        self.assertIn('id="createBuybackOrderBtn" class="btn btn-sm btn-success w-100 fw-semibold disabled" disabled', self.template)
-        self.assertIn('id="createNeededBuybackOrderBtn" class="btn btn-sm btn-success w-100 fw-semibold disabled" disabled', self.template)
+        self.assertIn(
+            'id="createBuybackOrderBtn" class="btn btn-sm btn-success w-100 fw-semibold disabled" disabled',
+            self.template,
+        )
+        self.assertIn(
+            'id="createNeededBuybackOrderBtn" class="btn btn-sm btn-success w-100 fw-semibold disabled" disabled',
+            self.template,
+        )
 
     def test_craft_js_hides_buyback_button_and_shows_em_dash_when_owned_enough(
         self,
@@ -598,7 +607,9 @@ class ProductBasketUITests(SimpleTestCase):
         self.assertIn('id="basketSearchInput"', self.template)
         self.assertIn('id="basketSearchResults"', self.template)
         self.assertIn('id="basketItemsContainer"', self.template)
-        self.assertIn('class="btn btn-outline-secondary basket-multiplier-btn"', self.template)
+        self.assertIn(
+            'class="btn btn-outline-secondary basket-multiplier-btn"', self.template
+        )
         self.assertIn('id="basketCountBadge"', self.template)
         self.assertIn('id="basketTotalRunsBadge"', self.template)
 

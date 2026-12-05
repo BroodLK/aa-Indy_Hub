@@ -216,18 +216,15 @@ class MultiProductScheduleUXTests(SimpleTestCase):
         job2.parent_product_type_ids = [102]
         job2.is_final_product = True
 
-        shared_comp = make_job(3, item_type_id=201, name="Shared Part", runs=5, duration=500)
+        shared_comp = make_job(
+            3, item_type_id=201, name="Shared Part", runs=5, duration=500
+        )
         shared_comp.parent_product_type_ids = [101, 102]
 
         lane = IndustrySlot(slot_id=0, character_id=1, character_name="Alice")
         lane.add_job(shared_comp, 0)
         lane.add_job(job1, 500)
         lane.add_job(job2, 1500)
-
-        products = [
-            {"product_type_id": 101, "product_name": "Hull A", "runs": 2},
-            {"product_type_id": 102, "product_name": "Hull B", "runs": 3},
-        ]
 
         schedule = BuildSchedule(
             jobs=[shared_comp, job1, job2],

@@ -132,8 +132,16 @@ class ShareStateAllowlistTests(SimpleTestCase):
 
     def test_round_trip_preserves_multi_product_manifest(self) -> None:
         products = [
-            {"blueprint_type_id": 23758, "blueprint_name": "Tengu Blueprint", "runs": 5},
-            {"blueprint_type_id": 12005, "blueprint_name": "Raven Blueprint", "runs": 10},
+            {
+                "blueprint_type_id": 23758,
+                "blueprint_name": "Tengu Blueprint",
+                "runs": 5,
+            },
+            {
+                "blueprint_type_id": 12005,
+                "blueprint_name": "Raven Blueprint",
+                "runs": 10,
+            },
         ]
         payload = _base_payload(products=products)
         state = decode_share_param(_encode(payload))
@@ -148,10 +156,18 @@ class ShareStateAllowlistTests(SimpleTestCase):
 
     def test_multi_product_manifest_sanitization_and_bounds(self) -> None:
         raw_products = [
-            {"blueprint_type_id": 23758, "blueprint_name": "Tengu Blueprint", "runs": 10**9},
+            {
+                "blueprint_type_id": 23758,
+                "blueprint_name": "Tengu Blueprint",
+                "runs": 10**9,
+            },
             {"blueprint_type_id": 0, "blueprint_name": "Invalid Zero", "runs": 5},
             {"blueprint_type_id": -10, "blueprint_name": "Invalid Negative", "runs": 2},
-            {"blueprint_type_id": 12005, "blueprint_name": "Raven Blueprint", "runs": 0},
+            {
+                "blueprint_type_id": 12005,
+                "blueprint_name": "Raven Blueprint",
+                "runs": 0,
+            },
             "invalid_string_entry",
         ]
         state = normalize_share_state(_base_payload(products=raw_products))

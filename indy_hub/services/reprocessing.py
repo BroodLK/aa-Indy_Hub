@@ -1032,16 +1032,20 @@ def compute_profile_yield_for_type(
         profile_skill_map.get("security_bonus_percent")
     )
 
-    rig_bonus_percent = _to_decimal(getattr(profile, "rig_bonus_percent", Decimal("0.000")))
+    rig_bonus_percent = _to_decimal(
+        getattr(profile, "rig_bonus_percent", Decimal("0.000"))
+    )
     rig_key = str(getattr(profile, "rig_profile_key", "") or "").lower()
     if rig_bonus_percent > Decimal("0") and rig_key and rig_key != "none":
         context = _get_reprocessing_item_context(int(type_id))
-        context_str = " ".join([
-            context.get("type_name", ""),
-            context.get("group_name", ""),
-            context.get("market_group_name", ""),
-            context.get("category_name", ""),
-        ]).lower()
+        context_str = " ".join(
+            [
+                context.get("type_name", ""),
+                context.get("group_name", ""),
+                context.get("market_group_name", ""),
+                context.get("category_name", ""),
+            ]
+        ).lower()
         is_moon_item = "moon" in context_str
         if "moon" in rig_key and not is_moon_item:
             rig_bonus_percent = Decimal("0.000")
@@ -1061,10 +1065,16 @@ def compute_profile_yield_for_type(
                 or 0
             ),
             "processing": int(processing_level),
-            "scrapmetal_processing": int(profile_skill_map.get("scrapmetal_processing") or 0),
+            "scrapmetal_processing": int(
+                profile_skill_map.get("scrapmetal_processing") or 0
+            ),
         },
-        implant_bonus_percent=_to_decimal(getattr(profile, "beancounter_bonus_percent", Decimal("0.000"))),
-        structure_bonus_percent=_to_decimal(getattr(profile, "structure_bonus_percent", Decimal("0.000"))),
+        implant_bonus_percent=_to_decimal(
+            getattr(profile, "beancounter_bonus_percent", Decimal("0.000"))
+        ),
+        structure_bonus_percent=_to_decimal(
+            getattr(profile, "structure_bonus_percent", Decimal("0.000"))
+        ),
         rig_bonus_percent=rig_bonus_percent,
         security_bonus_percent=security_bonus_percent,
     )
@@ -1096,9 +1106,8 @@ def get_available_reprocessor_profiles_for_user(user: object) -> list[dict]:
     seen_profile_ids = set()
 
     if user and getattr(user, "is_authenticated", False):
-        own_qs = (
-            ReprocessingServiceProfile.objects.filter(user=user)
-            .order_by("character_name")
+        own_qs = ReprocessingServiceProfile.objects.filter(user=user).order_by(
+            "character_name"
         )
         for profile in own_qs:
             seen_profile_ids.add(profile.id)
@@ -1110,7 +1119,9 @@ def get_available_reprocessor_profiles_for_user(user: object) -> list[dict]:
                     "is_own": True,
                     "margin_percent": float(profile.margin_percent or 0),
                     "effective_fee_percent": 0.0,
-                    "estimated_yield_percent": float(profile.estimated_yield_percent or 0),
+                    "estimated_yield_percent": float(
+                        profile.estimated_yield_percent or 0
+                    ),
                     "structure_name": profile.structure_name or "",
                     "structure_location_name": profile.structure_location_name or "",
                     "rig_profile_name": profile.rig_profile_name or "",

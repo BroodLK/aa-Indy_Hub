@@ -9,7 +9,6 @@ from django.test import RequestFactory, SimpleTestCase, TestCase
 
 # AA Example App
 from indy_hub.services.build_scheduler import (
-    BuildSchedule,
     IndustrySlot,
     ManufacturingJob,
     build_dependency_tree,
@@ -419,15 +418,21 @@ class BuildSchedulerTests(SimpleTestCase):
         # Check payload conversion
         payload = schedule.to_dict()
         self.assertEqual(len(payload["products"]), 2)
-        prod_a_summary = next(p for p in payload["products"] if p["product_type_id"] == 201)
-        prod_b_summary = next(p for p in payload["products"] if p["product_type_id"] == 202)
+        prod_a_summary = next(
+            p for p in payload["products"] if p["product_type_id"] == 201
+        )
+        prod_b_summary = next(
+            p for p in payload["products"] if p["product_type_id"] == 202
+        )
         self.assertEqual(prod_a_summary["completion_time_seconds"], 300)
         self.assertEqual(prod_b_summary["completion_time_seconds"], 350)
         self.assertIn("slot_metrics", payload)
         self.assertEqual(payload["slot_metrics"]["total_slots"], 2)
         self.assertEqual(payload["slot_metrics"]["total_busy_time_seconds"], 450)
 
-    def test_multi_product_prioritized_sequence_allocates_slots_to_priority_product(self):
+    def test_multi_product_prioritized_sequence_allocates_slots_to_priority_product(
+        self,
+    ):
         # 1 single slot available
         # Product A (201) needs Comp A (101, 100s). Assembly takes 50s.
         # Product B (202) needs Comp B (102, 100s). Assembly takes 50s.
@@ -461,12 +466,6 @@ class BuildSchedulerTests(SimpleTestCase):
             quantity_needed=1,
             dependencies=[102],
         )
-
-        single_slot = [
-            IndustrySlot(
-                slot_id=0, character_id=1, character_name="Builder", slot_name="Slot 1"
-            )
-        ]
 
         # Prioritize Product A first: Comp A -> Prod A -> Comp B -> Prod B
         schedule_a = schedule_jobs_critical_path(

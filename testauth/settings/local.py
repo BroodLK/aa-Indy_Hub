@@ -103,7 +103,6 @@ BROKER_URL = "memory://"
 #     }
 
 # Add any additional apps to this list.
-INSTALLED_APPS = ["modeltranslation"] + INSTALLED_APPS
 INSTALLED_APPS += [
     "eve_sde",
     PACKAGE,
