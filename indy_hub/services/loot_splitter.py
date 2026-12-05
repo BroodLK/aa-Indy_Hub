@@ -148,11 +148,12 @@ def resolve_fleet_pilots(raw_names_text: str) -> list[dict[str, Any]]:
     return list(mains_dict.values())
 
 
-def _get_buyback_pricing_for_types(type_ids: list[int]) -> dict[int, Decimal]:
+def _get_buyback_pricing_for_types(type_ids: list[int], location_id: int | None = None) -> tuple[dict[int, Decimal], dict[int, str]]:
     """Calculate Indy Hub buyback price for type IDs if configured."""
     buyback_prices: dict[int, Decimal] = {}
+    warnings: dict[int, str] = {}
     if not type_ids:
-        return buyback_prices
+        return buyback_prices, warnings
 
     try:
         from ..views.material_exchange import (
@@ -165,16 +166,34 @@ def _get_buyback_pricing_for_types(type_ids: list[int]) -> dict[int, Decimal]:
             _get_type_market_group_path_map,
             _compute_effective_sell_unit_price,
             _build_refined_ore_pricing_context,
+            _get_effective_sell_structure_ids,
+            _get_allowed_type_ids_for_config,
+            _fetch_fuzzwork_prices,
+            _upsert_stock_jita_prices,
+            MAX_ESTIMATE_LIVE_PRICE_LOOKUPS,
         )
 
         if not _is_material_exchange_enabled():
-            return buyback_prices
+            return buyback_prices, dict.fromkeys(type_ids, "Buyback is disabled.")
 
         config = _get_material_exchange_config()
         if not config:
-            return buyback_prices
+            return buyback_prices, dict.fromkeys(type_ids, "Buyback is not configured.")
+
+        locations = _get_effective_sell_structure_ids(config)
+        if location_id is None and locations:
+            location_id = int(locations[0])
+        if location_id not in locations:
+            return buyback_prices, dict.fromkeys(type_ids, "Select a valid buyback location.")
+        allowed = _get_allowed_type_ids_for_config(config, "sell", structure_id=location_id)
 
         price_data = _get_stock_jita_price_map(config=config, type_ids=type_ids)
+        missing = [tid for tid in type_ids if not any(Decimal(str(price_data.get(tid, {}).get(side) or 0)) > 0 for side in ("buy", "sell"))]
+        if missing:
+            fetched = _fetch_fuzzwork_prices(missing[:MAX_ESTIMATE_LIVE_PRICE_LOOKUPS])
+            if fetched:
+                _upsert_stock_jita_prices(config=config, price_data=fetched)
+                price_data.update(fetched)
         sell_override_map, _ = _get_item_price_override_maps(config)
         sell_mg_override_map, _ = _get_market_group_price_override_maps(config)
         sell_container_override, _ = _get_container_price_override_maps(config)
@@ -190,6 +209,9 @@ def _get_buyback_pricing_for_types(type_ids: list[int]) -> dict[int, Decimal]:
         mineral_effective_sell_prices = refined_ore_context["mineral_effective_sell_prices"]
 
         for type_id in type_ids:
+            if allowed is not None and type_id not in allowed:
+                warnings[type_id] = "Not accepted at the selected buyback location."
+                continue
             fuzz_prices = price_data.get(type_id, {})
             jita_buy = Decimal(str(fuzz_prices.get("buy") or 0))
             jita_sell = Decimal(str(fuzz_prices.get("sell") or 0))
@@ -212,16 +234,21 @@ def _get_buyback_pricing_for_types(type_ids: list[int]) -> dict[int, Decimal]:
             )
             if unit_price is not None and unit_price > 0:
                 buyback_prices[type_id] = unit_price
+            else:
+                warnings[type_id] = "No buyback price available."
 
     except Exception as exc:
         logger.warning("Error computing buyback prices in loot splitter: %s", exc)
+        buyback_prices.clear()
+        warnings.update(dict.fromkeys(type_ids, "Buyback pricing is unavailable."))
 
-    return buyback_prices
+    return buyback_prices, warnings
 
 
 def parse_and_price_loot(
     raw_loot_text: str,
     valuation_mode: str = "buyback",
+    buyback_location_id: int | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """
     Parse pasted loot items and fetch market and buyback pricing.
@@ -244,7 +271,7 @@ def parse_and_price_loot(
         logger.warning("Failed to fetch Fuzzwork prices: %s", exc)
 
     # Fetch Buyback Prices
-    buyback_price_map = _get_buyback_pricing_for_types(type_ids)
+    buyback_price_map, buyback_warnings = _get_buyback_pricing_for_types(type_ids, buyback_location_id)
 
     items: list[dict[str, Any]] = []
     for idx, row in enumerate(parsed_rows):
@@ -267,10 +294,7 @@ def parse_and_price_loot(
             market_unit_price = Decimal("0.00")
 
         # Buyback price calculation
-        buyback_unit_price = buyback_price_map.get(type_id)
-        if buyback_unit_price is None or buyback_unit_price <= 0:
-            # Fallback to 90% of market price if no explicit buyback config
-            buyback_unit_price = (market_unit_price * Decimal("0.90")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        buyback_unit_price = buyback_price_map.get(type_id, Decimal("0.00"))
 
         # Chosen price based on valuation mode
         if valuation_mode == "market":
@@ -286,6 +310,7 @@ def parse_and_price_loot(
             "icon_url": f"https://images.evetech.net/types/{type_id}/icon?size=64",
             "market_unit_price": float(market_unit_price),
             "buyback_unit_price": float(buyback_unit_price),
+            "buyback_warning": buyback_warnings.get(type_id, ""),
             "chosen_unit_price": float(chosen_price),
             "total_value": float((chosen_price * quantity).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
             "kept_by_pilot_id": None,

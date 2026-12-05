@@ -223,6 +223,16 @@
                 <p class="text-muted small">
                     {% trans "Paste inventory items directly from your EVE Online cargo/fleet hangar/loot window (tab or space separated lines). Pricing from Buyback and Market will be resolved." %}
                 </p>
+                <div class="mb-3">
+                    <label class="form-label fw-semibold" for="buybackLocation">{% trans "Buyback Location" %}</label>
+                    <select class="form-select" id="buybackLocation" onchange="changeBuybackLocation()">
+                        {% for location in buyback_locations %}
+                            <option value="{{ location.id }}">{{ location.name }}</option>
+                        {% empty %}
+                            <option value="">{% trans "No buyback locations available" %}</option>
+                        {% endfor %}
+                    </select>
+                </div>
                 <div class="row">
                     <div class="col-lg-5 mb-3">
                         <label class="form-label fw-semibold">{% trans "Paste Loot Items (EVE Format):" %}</label>
@@ -654,6 +664,10 @@
         killmails: [],
         calculationResult: null
     };
+    let lootRequestId = 0;
+    let pendingLootText = null;
+    let calculationRequestId = 0;
+    let pricedBuybackLocation = document.getElementById('buybackLocation').value;
 
     function updateRawIskAmount(val) {
         state.rawIskAmount = parseIskString(val);
@@ -889,13 +903,14 @@
     }
 
     // Step 2: Parse Loot Items
-    async function parseLoot() {
-        const text = document.getElementById('lootInputText').value.trim();
+    async function parseLoot(text = document.getElementById('lootInputText').value.trim()) {
         if (!text) {
             alert('{% trans "Please paste loot inventory lines." %}');
             return;
         }
 
+        const requestId = ++lootRequestId;
+        pendingLootText = text;
         const btn = document.getElementById('btnParseLoot');
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> {% trans "Pricing..." %}';
@@ -907,12 +922,21 @@
                     'Content-Type': 'application/json',
                     'X-CSRFToken': getCsrfToken()
                 },
-                body: JSON.stringify({ loot_text: text, valuation_mode: state.valuationMode })
+                body: JSON.stringify({ loot_text: text, valuation_mode: state.valuationMode, buyback_location_id: document.getElementById('buybackLocation').value || null })
             });
             const data = await resp.json().catch(() => ({ ok: false, error: 'Server returned error ' + resp.status }));
+            if (requestId !== lootRequestId) return;
             if (data.ok) {
+                pricedBuybackLocation = document.getElementById('buybackLocation').value;
                 state.lootItems = data.items || [];
+                state.lootItems.forEach(item => {
+                    item.chosen_unit_price = state.valuationMode === 'market' ? item.market_unit_price : item.buyback_unit_price;
+                    item.total_value = item.chosen_unit_price * item.quantity;
+                });
                 renderLootItemsList();
+                if (state.currentStep === 3) renderValuationTable();
+                if (state.currentStep === 6) renderKeptItemsTable();
+                if (state.currentStep === 7) runCalculation();
                 const badge = document.getElementById('invalidLinesBadge');
                 if (badge) {
                     if (data.invalid_lines && data.invalid_lines.length > 0) {
@@ -929,10 +953,61 @@
                 alert(data.error || '{% trans "Failed to parse loot." %}');
             }
         } catch (err) {
-            alert('{% trans "Error parsing loot:" %} ' + err);
+            if (requestId === lootRequestId) alert('{% trans "Error parsing loot:" %} ' + err);
         } finally {
-            btn.disabled = false;
-            btn.innerHTML = '<i class="fas fa-calculator me-1"></i> {% trans "Parse & Price Loot" %}';
+            if (requestId === lootRequestId) {
+                if (pendingLootText !== null && state.lootItems.length) document.getElementById('buybackLocation').value = pricedBuybackLocation;
+                pendingLootText = null;
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-calculator me-1"></i> {% trans "Parse & Price Loot" %}';
+            }
+        }
+    }
+
+    async function changeBuybackLocation() {
+        if (pendingLootText !== null) {
+            parseLoot(pendingLootText);
+            return;
+        }
+        const requestId = ++lootRequestId;
+        const items = state.lootItems.filter(item => item.type_id);
+        if (!items.length) {
+            pricedBuybackLocation = document.getElementById('buybackLocation').value;
+            return;
+        }
+        const text = items.map(item => `${item.name}\t${item.quantity}`).join('\n');
+        try {
+            const resp = await fetch("{% url 'indy_hub:loot_split_parse_loot_api' %}", {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+                body: JSON.stringify({ loot_text: text, valuation_mode: state.valuationMode, buyback_location_id: document.getElementById('buybackLocation').value || null })
+            });
+            const data = await resp.json().catch(() => ({ ok: false, error: 'Server returned error ' + resp.status }));
+            if (requestId !== lootRequestId) return;
+            if (!data.ok || (data.invalid_lines && data.invalid_lines.length)) throw new Error(data.error || '{% trans "Some items could not be repriced." %}');
+            const prices = new Map((data.items || []).map(item => [String(item.type_id), item]));
+            if (items.some(item => !prices.has(String(item.type_id)))) throw new Error('{% trans "Some items could not be repriced." %}');
+            pricedBuybackLocation = document.getElementById('buybackLocation').value;
+            items.forEach(item => {
+                if (!state.lootItems.includes(item)) return;
+                const priced = prices.get(String(item.type_id));
+                const oldPrice = state.valuationMode === 'market' ? item.market_unit_price : item.buyback_unit_price;
+                const isAutomatic = item.chosen_unit_price === oldPrice;
+                item.market_unit_price = priced.market_unit_price;
+                item.buyback_unit_price = priced.buyback_unit_price;
+                item.buyback_warning = priced.buyback_warning;
+                if (isAutomatic) item.chosen_unit_price = state.valuationMode === 'market' ? item.market_unit_price : item.buyback_unit_price;
+                item.total_value = item.chosen_unit_price * item.quantity;
+            });
+            renderLootItemsList();
+            if (state.currentStep === 3) renderValuationTable();
+            if (state.currentStep === 6) renderKeptItemsTable();
+            if (state.currentStep === 7) runCalculation();
+        } catch (err) {
+            if (requestId === lootRequestId) {
+                document.getElementById('buybackLocation').value = pricedBuybackLocation;
+                alert('{% trans "Error repricing loot; previous prices remain:" %} ' + err);
+            }
         }
     }
 
@@ -971,6 +1046,12 @@
                     <i class="fas fa-trash"></i>
                 </button>
             `;
+            if (item.buyback_warning) {
+                const warning = document.createElement('div');
+                warning.className = 'small text-warning';
+                warning.textContent = item.buyback_warning;
+                row.querySelector('.small.text-muted').after(warning);
+            }
             container.appendChild(row);
         });
 
@@ -1048,6 +1129,12 @@
                     </td>
                     <td class="text-end fw-bold text-success">${formatIsk(item.total_value)}</td>
                 `;
+                if (item.buyback_warning) {
+                    const warning = document.createElement('div');
+                    warning.className = 'small text-warning';
+                    warning.textContent = item.buyback_warning;
+                    tr.cells[1].appendChild(warning);
+                }
                 tbody.appendChild(tr);
             });
         }
@@ -1305,6 +1392,7 @@
 
     // Step 7: Final Calculation
     async function runCalculation() {
+        const requestId = ++calculationRequestId;
         const tbody = document.getElementById('settlementTableBody');
         tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4"><span class="spinner-border spinner-border-sm me-2"></span>{% trans "Calculating settlement distribution..." %}</td></tr>';
 
@@ -1325,6 +1413,7 @@
                 })
             });
             const data = await resp.json().catch(() => ({ ok: false, error: 'Server returned error ' + resp.status }));
+            if (requestId !== calculationRequestId) return;
             if (data.ok) {
                 state.calculationResult = data;
                 renderCalculationResults(data);
@@ -1332,6 +1421,7 @@
                 tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4">${data.error || '{% trans "Calculation failed." %}'}</td></tr>`;
             }
         } catch (err) {
+            if (requestId !== calculationRequestId) return;
             tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4">{% trans "Error:" %} ${err}</td></tr>`;
         }
     }

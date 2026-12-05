@@ -30,8 +30,23 @@ logger = get_extension_logger(__name__)
 @indy_hub_permission_required("can_access_loot_splitter")
 def loot_splitter_view(request):
     """Render the Fleet Loot Splitter & Reimbursement Wizard page."""
+    from .material_exchange import (
+        _get_effective_sell_structure_ids,
+        _get_material_exchange_config,
+        _is_material_exchange_enabled,
+    )
+
+    locations = []
+    config = _get_material_exchange_config() if _is_material_exchange_enabled() else None
+    if config:
+        names = config.get_sell_structure_name_map()
+        locations = [
+            {"id": sid, "name": names.get(int(sid)) or f"Structure {sid}"}
+            for sid in _get_effective_sell_structure_ids(config)
+        ]
     context = {
         "page_title": "Fleet Loot Splitter",
+        "buyback_locations": locations,
     }
     return render(request, "indy_hub/loot_split/index.html", context)
 
@@ -76,8 +91,14 @@ def loot_splitter_parse_loot_api(request):
     if not raw_text:
         return JsonResponse({"ok": False, "error": "No loot items provided."}, status=400)
 
+    raw_location = data.get("buyback_location_id")
     try:
-        items, invalid_lines = parse_and_price_loot(raw_text, valuation_mode=valuation_mode)
+        location_id = int(raw_location) if raw_location else None
+    except (TypeError, ValueError):
+        return JsonResponse({"ok": False, "error": "Invalid buyback location."}, status=400)
+
+    try:
+        items, invalid_lines = parse_and_price_loot(raw_text, valuation_mode=valuation_mode, buyback_location_id=location_id)
         return JsonResponse({
             "ok": True,
             "items": items,

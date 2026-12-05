@@ -162,6 +162,43 @@ class FleetLootSplitterServiceTests(TestCase):
         self.assertEqual(item_34["chosen_unit_price"], 6.0)
         self.assertEqual(item_34["total_value"], 6000.0)
 
+    @patch("indy_hub.views.material_exchange._build_refined_ore_pricing_context")
+    @patch("indy_hub.views.material_exchange._compute_effective_sell_unit_price")
+    @patch("indy_hub.views.material_exchange._get_type_market_group_path_map", return_value={})
+    @patch("indy_hub.views.material_exchange._get_container_price_override_maps", return_value=({}, {}))
+    @patch("indy_hub.views.material_exchange._get_market_group_price_override_maps", return_value=({}, {}))
+    @patch("indy_hub.views.material_exchange._get_item_price_override_maps", return_value=({}, {}))
+    @patch("indy_hub.views.material_exchange._get_stock_jita_price_map")
+    @patch("indy_hub.views.material_exchange._get_allowed_type_ids_for_config")
+    @patch("indy_hub.views.material_exchange._get_effective_sell_structure_ids", return_value=[10, 20])
+    @patch("indy_hub.views.material_exchange._get_material_exchange_config")
+    @patch("indy_hub.views.material_exchange._is_material_exchange_enabled", return_value=True)
+    @patch("indy_hub.services.loot_splitter.fetch_fuzzwork_prices", return_value={34: {"buy": 100, "sell": 100}, 35: {"buy": 100, "sell": 100}})
+    @patch("indy_hub.views.material_exchange._parse_sell_estimate_input", return_value=([{"type_id": 34, "quantity": 2}, {"type_id": 35, "quantity": 1}], []))
+    def test_buyback_location_acceptance_and_no_market_fallback(self, parse, fuzz, enabled, config, locations, allowed, prices, item_overrides, group_overrides, container_overrides, paths, compute, ore):
+        allowed.return_value = {34}
+        prices.return_value = {34: {"buy": 100, "sell": 100}, 35: {"buy": 100, "sell": 100}}
+        ore.return_value = {"ore_reprocessing_map": {}, "ore_portion_size_map": {}, "mineral_effective_sell_prices": {}}
+        compute.return_value = (Decimal("73.50"), None, False)
+
+        items, _ = parse_and_price_loot("loot", buyback_location_id=20)
+        self.assertEqual(items[0]["chosen_unit_price"], 73.5)
+        self.assertEqual(items[0]["total_value"], 147.0)
+        self.assertEqual(items[1]["chosen_unit_price"], 0)
+        self.assertIn("Not accepted", items[1]["buyback_warning"])
+        allowed.assert_called_once_with(config.return_value, "sell", structure_id=20)
+        compute.assert_called_once()
+
+        allowed.return_value = None
+        compute.return_value = (Decimal("0"), None, False)
+        items, _ = parse_and_price_loot("loot", buyback_location_id=10)
+        self.assertEqual(items[0]["chosen_unit_price"], 0)
+        self.assertIn("No buyback price", items[0]["buyback_warning"])
+
+        items, _ = parse_and_price_loot("loot", buyback_location_id=99)
+        self.assertEqual(items[0]["chosen_unit_price"], 0)
+        self.assertIn("valid buyback location", items[0]["buyback_warning"])
+
     @patch("indy_hub.services.loot_splitter.requests.get")
     def test_fetch_zkillboard_killmail(self, mock_get):
         mock_resp = MagicMock()
