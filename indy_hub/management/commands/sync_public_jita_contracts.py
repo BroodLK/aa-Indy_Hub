@@ -79,7 +79,7 @@ class Command(BaseCommand):
             "--max-pages",
             type=int,
             default=2000,
-            help="Maximum public contract pages to scan (default: 2000).",
+            help="Deprecated, no effect: ESI returns every page in one call.",
         )
 
     def handle(self, *args, **options):

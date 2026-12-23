@@ -54,12 +54,6 @@ from allianceauth.authentication.models import CharacterOwnership
 from allianceauth.services.hooks import get_extension_logger
 from esi.models import Token
 
-try:
-    # Alliance Auth
-    from esi.exceptions import HTTPNotModified
-except ImportError:  # pragma: no cover - older django-esi
-    HTTPNotModified = None
-
 from ..app_settings import (
     BLUEPRINTS_BULK_WINDOW_MINUTES,
     BULK_UPDATE_WINDOW_MINUTES,
@@ -350,151 +344,12 @@ SKILL_REFRESH_MIN_AGE = timedelta(days=1)
 _OPTIONAL_CORPORATION_SCOPES = {STRUCTURE_SCOPE}
 REQUIRED_CORPORATION_ROLES = {"DIRECTOR", "FACTORY_MANAGER"}
 _CORPORATION_ROLE_CACHE: dict[int, set[str]] = {}
-_SKILLS_OPERATION_UNAVAILABLE = False
 
 
 def _normalized_roles(roles: list[str] | tuple[str, ...] | None) -> set[str]:
     if not roles:
         return set()
     return {str(role).upper() for role in roles if role}
-
-
-def _coerce_mapping(payload: object) -> dict:
-    if payload is None:
-        return {}
-    if isinstance(payload, dict):
-        return payload
-    for attr_name in ("model_dump", "dict", "to_dict"):
-        func = getattr(payload, attr_name, None)
-        if callable(func):
-            try:
-                data = func()
-            except TypeError:
-                data = func
-            if isinstance(data, dict):
-                return data
-    try:
-        return dict(payload)
-    except Exception:
-        return {}
-
-
-def _build_skill_level_map(skills: list[dict]) -> dict[int, dict[str, int]]:
-    levels: dict[int, dict[str, int]] = {}
-    for skill in skills:
-        if not isinstance(skill, dict):
-            continue
-        skill_id = skill.get("skill_id")
-        if not skill_id:
-            continue
-        active_level = int(skill.get("active_skill_level") or 0)
-        trained_level = int(skill.get("trained_skill_level") or 0)
-        levels[int(skill_id)] = {"active": active_level, "trained": trained_level}
-    return levels
-
-
-def _fetch_character_skill_levels_with_token(
-    token_obj: Token,
-    *,
-    force_refresh: bool = False,
-) -> dict[int, dict[str, int]]:
-    global _SKILLS_OPERATION_UNAVAILABLE
-    client = shared_client.client
-    skills_resource = getattr(client, "Skills", None)
-    operation_fn = None
-    if skills_resource is not None:
-        operation_fn = getattr(
-            skills_resource,
-            "get_characters_character_id_skills",
-            None,
-        ) or getattr(skills_resource, "GetCharactersCharacterIdSkills", None)
-
-    if not operation_fn:
-        character_resource = client.Character
-        operation_fn = getattr(
-            character_resource,
-            "get_characters_character_id_skills",
-            None,
-        ) or getattr(character_resource, "GetCharactersCharacterIdSkills", None)
-
-    if not operation_fn:
-        _SKILLS_OPERATION_UNAVAILABLE = True
-        raise ESIClientError("ESI skills operation unavailable")
-
-    try:
-        request_kwargs = {}
-        if force_refresh:
-            request_kwargs["If-None-Match"] = ""
-        result_obj = operation_fn(
-            character_id=token_obj.character_id,
-            token=token_obj,
-            **request_kwargs,
-        )
-        payload = result_obj.results()
-    except HTTPNotModified:
-        # 304 means data hasn't changed. Try to get cached data from django-esi.
-        try:
-            result_obj = operation_fn(
-                character_id=token_obj.character_id,
-                token=token_obj,
-                **request_kwargs,
-            )
-            payload = result_obj.results(use_cache=True)
-        except Exception as cache_exc:
-            logger.debug(
-                "Failed to retrieve cached skills for character %s after 304: %s",
-                token_obj.character_id,
-                cache_exc,
-            )
-            raise ESIUnmodifiedError(
-                "ESI skills not modified and no cache available"
-            ) from cache_exc
-    except Exception as exc:
-        if "GetCharactersCharacterIdSkills" in str(exc):
-            _SKILLS_OPERATION_UNAVAILABLE = True
-            raise ESIClientError("ESI skills operation unavailable") from exc
-        if "is not of type 'string'" not in str(exc):
-            raise
-        access_token = token_obj.valid_access_token()
-        request_kwargs = {}
-        if force_refresh:
-            request_kwargs["If-None-Match"] = ""
-        try:
-            result_obj = operation_fn(
-                character_id=token_obj.character_id,
-                token=access_token,
-                **request_kwargs,
-            )
-            payload = result_obj.results()
-        except HTTPNotModified:
-            # 304 means data hasn't changed. Try to get cached data from django-esi.
-            try:
-                result_obj = operation_fn(
-                    character_id=token_obj.character_id,
-                    token=access_token,
-                    **request_kwargs,
-                )
-                payload = result_obj.results(use_cache=True)
-            except Exception as cache_exc:
-                logger.debug(
-                    "Failed to retrieve cached skills for character %s after 304: %s",
-                    token_obj.character_id,
-                    cache_exc,
-                )
-                raise ESIUnmodifiedError(
-                    "ESI skills not modified and no cache available"
-                ) from cache_exc
-        except Exception as nested_exc:
-            if "GetCharactersCharacterIdSkills" in str(nested_exc):
-                _SKILLS_OPERATION_UNAVAILABLE = True
-                raise ESIClientError("ESI skills operation unavailable") from nested_exc
-            raise
-
-    if isinstance(payload, list):
-        payload = payload[0] if payload else {}
-    payload = _coerce_mapping(payload)
-    skills = payload.get("skills", []) if payload else []
-    return _build_skill_level_map(skills)
 
 
 def _extract_role_payload(payload: dict) -> dict[str, list[str]]:
@@ -2312,9 +2167,6 @@ def update_character_skill_snapshot_for_character(
     character_id: int,
 ) -> dict[str, object]:
     """Refresh skill snapshot for a single character."""
-    if _SKILLS_OPERATION_UNAVAILABLE:
-        return {"status": "skipped", "reason": "operation_unavailable"}
-
     ownership = (
         CharacterOwnership.objects.filter(
             user_id=user_id, character__character_id=character_id
@@ -2358,8 +2210,9 @@ def update_character_skill_snapshot_for_character(
         return {"status": "skipped", "reason": "fresh"}
 
     try:
-        levels = _fetch_character_skill_levels_with_token(
-            token,
+        levels = shared_client.fetch_character_skill_levels(
+            int(character_id),
+            token=token,
             force_refresh=table_empty or snapshot is None,
         )
     except ESIUnmodifiedError:
@@ -2385,8 +2238,6 @@ def update_character_skill_snapshot_for_character(
         )
         return {"status": "failed", "reason": str(exc)}
     except ESIClientError as exc:
-        if "skills operation unavailable" in str(exc):
-            return {"status": "skipped", "reason": "operation_unavailable"}
         logger.warning(
             "Failed to refresh skills for character %s: %s",
             character_id,
@@ -2462,9 +2313,6 @@ def update_user_skill_snapshots(
     batch_size: int = SKILL_SNAPSHOT_QUEUE_BATCH_SIZE,
 ) -> dict[str, int | bool]:
     """Queue per-character skill snapshot refreshes in bounded batches."""
-    if _SKILLS_OPERATION_UNAVAILABLE:
-        return {"queued": 0, "updated": 0, "skipped": 0, "failures": 0, "done": True}
-
     user = User.objects.filter(id=user_id).first()
     if not user:
         logger.info(

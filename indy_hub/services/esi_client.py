@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 # Standard Library
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 # Alliance Auth
 from allianceauth.services.hooks import get_extension_logger
@@ -18,12 +18,13 @@ from esi.models import Token
 
 # AA Example App
 # Local
-from indy_hub.app_settings import ESI_COMPATIBILITY_DATE
 from indy_hub.services.providers import esi_provider
 
 logger = get_extension_logger(__name__)
 
-DEFAULT_COMPATIBILITY_DATE = ESI_COMPATIBILITY_DATE
+# /universe/names/ rejects the whole request when any ID exceeds int32.
+_INT32_MAX = 2_147_483_647
+_ESI_BULK_LIMIT = 1000
 
 
 class ESIClientError(Exception):
@@ -57,8 +58,11 @@ class ESIForbiddenError(ESIClientError):
         self.structure_id = structure_id
 
 
-class ESIRateLimitError(ESIClientError):
-    """Raised when ESI signals that the error limit has been exceeded."""
+class ESIRateLimitError(ESIClientError, ESIErrorLimitException):
+    """Raised when ESI signals that a rate or error limit has been exceeded.
+
+    Subclasses django-esi's exception so ``rate_limit_retry_task`` recognises it.
+    """
 
     def __init__(
         self,
@@ -68,6 +72,8 @@ class ESIRateLimitError(ESIClientError):
         remaining: int | None = None,
     ) -> None:
         super().__init__(message)
+        self.message = message
+        self.reset = retry_after
         self.retry_after = retry_after
         self.remaining = remaining
 
@@ -174,48 +180,36 @@ def get_retry_after_seconds(
     return max(delay, int(minimum))
 
 
+def run_operation(build_operation: Callable, *, force_refresh: bool = False):
+    """Execute an ESI operation and always return its payload.
+
+    ``.results()`` follows pagination itself and always returns a list, even for
+    single-object endpoints. django-esi raises ``HTTPNotModified`` instead of
+    returning data when the stored ETag still matches, including on a cache hit;
+    dropping the ETag then serves the cached response, or refetches it once the
+    cache has expired.
+
+    ``build_operation`` is called once per attempt because executing an
+    operation consumes its token and body arguments.
+    """
+    try:
+        if force_refresh:
+            return build_operation().results(force_refresh=True)
+        return build_operation().results()
+    except HTTPNotModified:
+        return build_operation().results(use_etag=False)
+
+
 class ESIClient:
     """Small helper around django-esi OpenAPI client with AA-friendly errors."""
 
-    def __init__(
-        self,
-        base_url: str = "https://esi.evetech.net/latest",
-        timeout: int = 20,
-        max_attempts: int = 3,
-        backoff_factor: float = 0.75,
-        compatibility_date: str | None = None,
-    ) -> None:
-        self.base_url = base_url.rstrip("/")
-        self.timeout = timeout
-        self.max_attempts = max_attempts
+    def __init__(self, backoff_factor: float = 0.75) -> None:
         self.backoff_factor = backoff_factor
-        self.compatibility_date = (compatibility_date or "").strip() or None
-        self.provider = esi_provider
-        self.client = self.provider.client
 
-    @staticmethod
-    def _results_with_fallback(
-        result_obj,
-        *,
-        results_kwargs: dict | None = None,
-        use_cache: bool = False,
-        disable_etag: bool = False,
-    ):
-        if not hasattr(result_obj, "results"):
-            return result_obj
-
-        call_kwargs = dict(results_kwargs or {})
-
-        if disable_etag:
-            try:
-                return result_obj.results(use_etag=False)
-            except TypeError:
-                return result_obj.results()
-
-        if use_cache:
-            call_kwargs["use_cache"] = True
-
-        return result_obj.results(**call_kwargs)
+    @property
+    def client(self):
+        """The shared OpenAPI client; the provider builds it on first use."""
+        return esi_provider.client
 
     def fetch_character_blueprints(
         self, character_id: int, *, force_refresh: bool = False
@@ -286,100 +280,94 @@ class ESIClient:
         character_id: int,
         *,
         force_refresh: bool = False,
+        token: Token | None = None,
     ) -> dict:
         """Return the corporation roles assigned to a character."""
-        token_obj = self._get_token(
-            character_id, "esi-characters.read_corporation_roles.v1"
-        )
-        operation_fn = self._resolve_operation(
-            "Character", "get_characters_character_id_roles"
-        )
-        request_kwargs = {}
-        if force_refresh:
-            request_kwargs["If-None-Match"] = ""
-        payload = self._call_authed(
-            token_obj,
+        return self._fetch_single(
             character_id=character_id,
-            endpoint=f"/characters/{character_id}/roles/",
             scope="esi-characters.read_corporation_roles.v1",
-            operation=lambda token: operation_fn(
-                character_id=character_id,
-                token=token,
-                **request_kwargs,
-            ),
-        )
-        if isinstance(payload, list):
-            if not payload:
-                raise ESIClientError(
-                    "ESI /characters/{character_id}/roles returned an empty payload"
-                )
-            payload = payload[0]
-        if isinstance(payload, dict):
-            return payload
-        coerced = self._coerce_mapping(payload)
-        if isinstance(coerced, dict):
-            return coerced
-        raise ESIClientError(
-            "ESI /characters/{character_id}/roles returned an unexpected payload"
+            endpoint=f"/characters/{character_id}/roles/",
+            resource="Character",
+            operation="get_characters_character_id_roles",
+            params={"character_id": character_id},
+            force_refresh=force_refresh,
+            token=token,
         )
 
     def fetch_character_online_status(self, character_id: int) -> dict:
         """Return the online status for a character."""
-        scope = "esi-location.read_online.v1"
-        token_obj = self._get_token(character_id, scope)
-        operation_fn = None
-        location_resource = getattr(self.client, "Location", None)
-        if location_resource is not None:
-            operation_fn = getattr(
-                location_resource,
-                "get_characters_character_id_online",
-                None,
-            ) or getattr(location_resource, "GetCharactersCharacterIdOnline", None)
-        if not operation_fn:
-            character_resource = getattr(self.client, "Character", None)
-            if character_resource is not None:
-                operation_fn = getattr(
-                    character_resource,
-                    "get_characters_character_id_online",
-                    None,
-                ) or getattr(character_resource, "GetCharactersCharacterIdOnline", None)
-        if not operation_fn:
-            raise ESIClientError(
-                "ESI operation Location.get_characters_character_id_online is not available"
-            )
-        payload = self._call_authed(
-            token_obj,
+        return self._fetch_single(
             character_id=character_id,
+            scope="esi-location.read_online.v1",
             endpoint=f"/characters/{character_id}/online/",
-            scope=scope,
-            operation=lambda token: operation_fn(
-                character_id=character_id,
-                token=token,
-                **{"If-None-Match": ""},
-            ),
+            resource="Location",
+            operation="get_characters_character_id_online",
+            params={"character_id": character_id},
         )
-        if isinstance(payload, list):
-            if not payload:
-                raise ESIClientError(
-                    "ESI /characters/{character_id}/online returned an empty payload"
-                )
-            payload = payload[0]
-        if isinstance(payload, dict):
-            return payload
-        coerced = self._coerce_mapping(payload)
-        if isinstance(coerced, dict):
-            return coerced
-        if payload is not None:
-            attr_payload = {
-                key: getattr(payload, key)
-                for key in ("online", "last_login", "last_logout", "logins")
-                if hasattr(payload, key)
+
+    def fetch_character_skill_levels(
+        self,
+        character_id: int,
+        *,
+        force_refresh: bool = False,
+        token: Token | None = None,
+    ) -> dict[int, dict[str, int]]:
+        """Return ``{skill_id: {"active": level, "trained": level}}``."""
+        payload = self._fetch_single(
+            character_id=character_id,
+            scope="esi-skills.read_skills.v1",
+            endpoint=f"/characters/{character_id}/skills/",
+            resource="Skills",
+            operation="get_characters_character_id_skills",
+            params={"character_id": character_id},
+            force_refresh=force_refresh,
+            token=token,
+        )
+        levels: dict[int, dict[str, int]] = {}
+        for raw_skill in payload.get("skills") or []:
+            skill = self._coerce_mapping(raw_skill)
+            if not isinstance(skill, dict) or not skill.get("skill_id"):
+                continue
+            levels[int(skill["skill_id"])] = {
+                "active": int(skill.get("active_skill_level") or 0),
+                "trained": int(skill.get("trained_skill_level") or 0),
             }
-            if attr_payload:
-                return attr_payload
-        raise ESIClientError(
-            "ESI /characters/{character_id}/online returned an unexpected payload"
+        return levels
+
+    def fetch_corporation_divisions(
+        self, corporation_id: int, *, character_id: int
+    ) -> dict:
+        """Return the hangar and wallet division names of a corporation."""
+        return self._fetch_single(
+            character_id=character_id,
+            scope="esi-corporations.read_divisions.v1",
+            endpoint=f"/corporations/{corporation_id}/divisions/",
+            resource="Corporation",
+            operation="get_corporations_corporation_id_divisions",
+            params={"corporation_id": corporation_id},
         )
+
+    def fetch_character_corporation_ids(
+        self, character_ids: Iterable[int]
+    ) -> dict[int, int]:
+        """Return ``{character_id: corporation_id}`` via the bulk affiliation route."""
+        ids = sorted({int(value) for value in character_ids if int(value or 0) > 0})
+        if not ids:
+            return {}
+        operation_fn = self._resolve_operation(
+            "Character", "post_characters_affiliation"
+        )
+        result: dict[int, int] = {}
+        for start in range(0, len(ids), _ESI_BULK_LIMIT):
+            batch = ids[start : start + _ESI_BULK_LIMIT]
+            payload = self._execute(
+                lambda: operation_fn(body=batch),
+                endpoint="/characters/affiliation/",
+            )
+            for item in payload or []:
+                row = self._coerce_mapping(item)
+                result[int(row["character_id"])] = int(row["corporation_id"])
+        return result
 
     def fetch_structure_name(
         self, structure_id: int, character_id: int | None = None
@@ -427,10 +415,9 @@ class ESIClient:
                 character_id,
             )
             return None
-        except ESIForbiddenError:
+        except (ESIForbiddenError, ESIRateLimitError):
+            # Callers must stop on a rate limit rather than try the next token.
             raise
-        except ESITokenError:
-            return None
         except ESIClientError:
             return None
 
@@ -475,74 +462,55 @@ class ESIClient:
                 f"ESI operation {resource}.{operation} is not available"
             ) from exc
 
-        try:
-            result_obj = operation_fn(**params, token=token_obj)
-            # When ESI returns 304, django-esi will handle it and return cached data
-            # if use_etag is True (default). We call results() to get either fresh or cached data.
-            payload = self._results_with_fallback(
-                result_obj,
-                results_kwargs={
-                    "force_refresh": force_refresh,
-                    "use_cache": not force_refresh,
-                },
-            )
-        except HTTPNotModified:
-            # 304 means data hasn't changed. Try to get cached data from django-esi.
-            # According to django-esi docs, calling results() after 304 should return cached data.
-            try:
-                result_obj = operation_fn(**params, token=token_obj)
-                payload = self._results_with_fallback(
-                    result_obj,
-                    use_cache=True,
-                )
-            except Exception as cache_exc:
-                logger.debug(
-                    "Failed to retrieve cached data for %s after 304: %s",
-                    endpoint,
-                    cache_exc,
-                )
-                try:
-                    result_obj = operation_fn(**params, token=token_obj)
-                    payload = self._results_with_fallback(
-                        result_obj,
-                        disable_etag=True,
-                    )
-                except Exception as bypass_exc:
-                    logger.debug(
-                        "Failed ETag bypass for %s after 304 cache miss: %s",
-                        endpoint,
-                        bypass_exc,
-                    )
-                    raise ESIUnmodifiedError(
-                        f"ESI returned 304 for {endpoint} and no cached data available"
-                    ) from bypass_exc
-        except (ESIErrorLimitException, ESIBucketLimitException) as exc:
-            retry_after = getattr(exc, "reset", None)
-            raise ESIRateLimitError(
-                retry_after=retry_after,
-                remaining=None,
-            ) from exc
-        except HTTPError as exc:
-            self._handle_http_error(
-                exc,
-                character_id=character_id,
-                endpoint=endpoint,
-                token_obj=token_obj,
-                scope=scope,
-            )
-            raise
-        except TokenError as exc:
-            raise ESITokenError(
-                f"No valid token for character {character_id} and scope {scope}"
-            ) from exc
-        except Exception as exc:
-            raise ESIClientError(f"ESI request failed for {endpoint}: {exc}") from exc
+        payload = self._execute(
+            lambda: operation_fn(**params, token=token_obj),
+            character_id=character_id,
+            endpoint=endpoint,
+            token_obj=token_obj,
+            scope=scope,
+            force_refresh=force_refresh,
+        )
 
         if not isinstance(payload, list):
             raise ESIClientError(
                 f"ESI {endpoint} returned an unexpected payload type: {type(payload)}"
             )
         return [self._coerce_mapping(item) for item in payload]
+
+    def _fetch_single(
+        self,
+        *,
+        character_id: int,
+        scope: str,
+        endpoint: str,
+        resource: str,
+        operation: str,
+        params: dict,
+        force_refresh: bool = False,
+        token: Token | None = None,
+    ) -> dict:
+        """Fetch an authenticated endpoint that returns one object."""
+        token_obj = token or self._get_token(character_id, scope)
+        try:
+            operation_fn = self._resolve_operation(resource, operation)
+        except AttributeError as exc:
+            raise ESIClientError(
+                f"ESI operation {resource}.{operation} is not available"
+            ) from exc
+        payload = self._call_authed(
+            token_obj,
+            character_id=character_id,
+            endpoint=endpoint,
+            scope=scope,
+            operation=lambda token: operation_fn(**params, token=token),
+            force_refresh=force_refresh,
+        )
+        if isinstance(payload, list):
+            payload = payload[0] if payload else None
+        payload = self._coerce_mapping(payload)
+        if not isinstance(payload, dict):
+            raise ESIClientError(f"ESI {endpoint} returned an unexpected payload")
+        return payload
 
     @staticmethod
     def _coerce_mapping(item):
@@ -572,15 +540,6 @@ class ESIClient:
                 f"No valid token for character {character_id} and scope {scope}"
             )
         return token
-
-    def _get_access_token(self, character_id: int, scope: str) -> str:
-        token = self._get_token(character_id, scope)
-        try:
-            return token.valid_access_token()
-        except Exception as exc:  # pragma: no cover - Alliance Auth handles details
-            raise ESITokenError(
-                f"No valid token for character {character_id} and scope {scope}"
-            ) from exc
 
     def fetch_corporation_contracts(
         self,
@@ -765,17 +724,13 @@ class ESIClient:
             )
             return {}
 
-        request_kwargs = {}
-        if force_refresh:
-            request_kwargs["If-None-Match"] = ""
-
         name_map: dict[int, str] = {}
 
         for start in range(0, len(unique_item_ids), 1000):
             batch = unique_item_ids[start : start + 1000]
 
-            def _call_with_payload(payload_kw: dict):
-                return self._call_authed(
+            try:
+                payload = self._call_authed(
                     token_obj,
                     character_id=character_id,
                     endpoint=f"/characters/{character_id}/assets/names/",
@@ -783,24 +738,20 @@ class ESIClient:
                     operation=lambda token: operation_fn(
                         character_id=character_id,
                         token=token,
-                        **payload_kw,
-                        **request_kwargs,
+                        body=batch,
                     ),
+                    force_refresh=force_refresh,
                 )
-
-            try:
-                payload = _call_with_payload({"item_ids": batch})
-            except ESIClientError:
-                try:
-                    payload = _call_with_payload({"body": batch})
-                except ESIClientError as exc:
-                    logger.debug(
-                        "Failed to fetch character asset names for %s (%s items): %s",
-                        character_id,
-                        len(batch),
-                        exc,
-                    )
-                    continue
+            except ESIRateLimitError:
+                raise
+            except ESIClientError as exc:
+                logger.debug(
+                    "Failed to fetch character asset names for %s (%s items): %s",
+                    character_id,
+                    len(batch),
+                    exc,
+                )
+                continue
 
             if isinstance(payload, dict):
                 payload = [payload]
@@ -855,17 +806,13 @@ class ESIClient:
             )
             return {}
 
-        request_kwargs = {}
-        if force_refresh:
-            request_kwargs["If-None-Match"] = ""
-
         name_map: dict[int, str] = {}
 
         for start in range(0, len(unique_item_ids), 1000):
             batch = unique_item_ids[start : start + 1000]
 
-            def _call_with_payload(payload_kw: dict):
-                return self._call_authed(
+            try:
+                payload = self._call_authed(
                     token_obj,
                     character_id=character_id,
                     endpoint=f"/corporations/{corporation_id}/assets/names/",
@@ -873,24 +820,20 @@ class ESIClient:
                     operation=lambda token: operation_fn(
                         corporation_id=corporation_id,
                         token=token,
-                        **payload_kw,
-                        **request_kwargs,
+                        body=batch,
                     ),
+                    force_refresh=force_refresh,
                 )
-
-            try:
-                payload = _call_with_payload({"item_ids": batch})
-            except ESIClientError:
-                try:
-                    payload = _call_with_payload({"body": batch})
-                except ESIClientError as exc:
-                    logger.debug(
-                        "Failed to fetch corp asset names for %s (%s items): %s",
-                        corporation_id,
-                        len(batch),
-                        exc,
-                    )
-                    continue
+            except ESIRateLimitError:
+                raise
+            except ESIClientError as exc:
+                logger.debug(
+                    "Failed to fetch corp asset names for %s (%s items): %s",
+                    corporation_id,
+                    len(batch),
+                    exc,
+                )
+                continue
 
             if isinstance(payload, dict):
                 payload = [payload]
@@ -926,52 +869,36 @@ class ESIClient:
         )
 
     def resolve_ids_to_names(self, ids: list[int]) -> dict[int, str]:
-        """Resolve a list of IDs to names via the public /universe/names/ endpoint.
+        """Resolve public IDs to names via the bulk /universe/names/ endpoint.
 
-        This endpoint doesn't require authentication and can resolve stations, structures,
-        systems, regions, etc.
+        Covers characters, corporations, alliances, NPC stations, types and map
+        entities. Player structures are int64 and not supported by this route, so
+        they are left out: one unsupported ID fails the entire request.
 
         Returns a dict mapping ID -> name for successfully resolved IDs.
         """
-        if not ids:
+        unique_ids = sorted({int(i) for i in ids if 0 < int(i or 0) <= _INT32_MAX})
+        if not unique_ids:
             return {}
 
-        # ESI accepts max 1000 IDs per request
+        operation_fn = self._resolve_operation("Universe", "post_universe_names")
         result: dict[int, str] = {}
-        try:
-            operation_fn = self._resolve_operation("Universe", "post_universe_names")
-        except AttributeError:
-            return result
-        for i in range(0, len(ids), 1000):
-            batch = ids[i : i + 1000]
+        for start in range(0, len(unique_ids), _ESI_BULK_LIMIT):
+            batch = unique_ids[start : start + _ESI_BULK_LIMIT]
             try:
-                payload = operation_fn(ids=batch).results()
-            except HTTPError as exc:
-                self._handle_http_error(
-                    exc,
+                payload = self._execute(
+                    lambda: operation_fn(body=batch),
                     endpoint="/universe/names/",
                 )
+            except ESIRateLimitError:
+                raise
+            except ESIClientError as exc:
+                logger.warning("Failed to resolve %s IDs to names: %s", len(batch), exc)
                 continue
-            except Exception:
-                try:
-                    payload = operation_fn(body=batch).results()
-                except HTTPError as exc2:
-                    self._handle_http_error(
-                        exc2,
-                        endpoint="/universe/names/",
-                    )
-                    continue
-                except Exception as exc2:
-                    logger.warning("Resolve IDs request failed: %s", exc2)
-                    continue
-
-            try:
-                for item in payload or []:
-                    if "id" in item and "name" in item:
-                        result[int(item["id"])] = str(item["name"])
-            except (ValueError, KeyError, TypeError) as exc:
-                logger.warning("Invalid payload from /universe/names/: %s", exc)
-
+            for item in payload or []:
+                row = self._coerce_mapping(item)
+                if isinstance(row, dict) and row.get("id") and row.get("name"):
+                    result[int(row["id"])] = str(row["name"])
         return result
 
     def _call_authed(
@@ -983,7 +910,7 @@ class ESIClient:
         endpoint: str | None = None,
         scope: str | None = None,
         operation=None,
-        results_kwargs: dict | None = None,
+        force_refresh: bool = False,
     ):
         if operation is None:
             raise ESIClientError("No ESI operation provided")
@@ -993,51 +920,36 @@ class ESIClient:
             raise ESITokenError(
                 f"No valid token for character {character_id} and scope {scope}"
             ) from exc
+        return self._execute(
+            lambda: operation(token_obj),
+            character_id=character_id,
+            structure_id=structure_id,
+            endpoint=endpoint,
+            token_obj=token_obj,
+            scope=scope,
+            force_refresh=force_refresh,
+        )
+
+    def _execute(
+        self,
+        build_operation: Callable,
+        *,
+        character_id: int | None = None,
+        structure_id: int | None = None,
+        endpoint: str | None = None,
+        token_obj: Token | None = None,
+        scope: str | None = None,
+        force_refresh: bool = False,
+    ):
+        """Run an operation, translating django-esi errors into this module's."""
         try:
-            if results_kwargs is None:
-                results_kwargs = {}
-            result_obj = operation(token_obj)
-            # When ESI returns 304, django-esi should return cached data
-            return self._results_with_fallback(
-                result_obj,
-                results_kwargs=results_kwargs,
-            )
-        except HTTPNotModified:
-            # 304 means data hasn't changed. Try to get cached data from django-esi.
-            try:
-                result_obj = operation(token_obj)
-                return self._results_with_fallback(
-                    result_obj,
-                    results_kwargs=results_kwargs,
-                    use_cache=True,
-                )
-            except Exception as cache_exc:
-                logger.debug(
-                    "Failed to retrieve cached data for %s after 304: %s",
-                    endpoint or "request",
-                    cache_exc,
-                )
-                try:
-                    result_obj = operation(token_obj)
-                    return self._results_with_fallback(
-                        result_obj,
-                        disable_etag=True,
-                    )
-                except Exception as bypass_exc:
-                    logger.debug(
-                        "Failed ETag bypass for %s after 304 cache miss: %s",
-                        endpoint or "request",
-                        bypass_exc,
-                    )
-                    raise ESIUnmodifiedError(
-                        f"ESI returned 304 for {endpoint or 'request'} and no cached data available"
-                    ) from bypass_exc
-        except (ESIErrorLimitException, ESIBucketLimitException) as exc:
-            retry_after = getattr(exc, "reset", None)
-            raise ESIRateLimitError(
-                retry_after=retry_after,
-                remaining=None,
+            return run_operation(build_operation, force_refresh=force_refresh)
+        except HTTPNotModified as exc:
+            raise ESIUnmodifiedError(
+                f"ESI returned 304 for {endpoint or 'request'} and no cached data available"
             ) from exc
+        except (ESIErrorLimitException, ESIBucketLimitException) as exc:
+            raise ESIRateLimitError(retry_after=getattr(exc, "reset", None)) from exc
         except HTTPError as exc:
             self._handle_http_error(
                 exc,
@@ -1139,4 +1051,4 @@ class ESIClient:
 
 
 # Module level singleton to avoid re-creating sessions
-shared_client = ESIClient(compatibility_date=DEFAULT_COMPATIBILITY_DATE)
+shared_client = ESIClient()

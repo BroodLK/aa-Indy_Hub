@@ -20,9 +20,6 @@ from django.utils.translation import gettext_lazy as _
 from allianceauth.services.hooks import get_extension_logger
 from esi.views import sso_redirect
 
-# AA Example App
-from indy_hub.services.providers import esi_provider
-
 from ..app_settings import ROLE_SNAPSHOT_STALE_HOURS
 from ..decorators import indy_hub_permission_required, tokens_required
 from ..models import (
@@ -38,11 +35,14 @@ from ..services.asset_cache import (
     get_corp_divisions_cached,
     resolve_structure_names,
 )
-from ..services.esi_client import ESIUnmodifiedError
+from ..services.esi_client import (
+    ESIClientError,
+    ESIUnmodifiedError,
+    shared_client,
+)
 from ..utils.analytics import emit_view_analytics_event
 from ..utils.eve import PLACEHOLDER_PREFIX, get_type_name
 
-esi = esi_provider
 logger = get_extension_logger(__name__)
 MARKET_GROUP_CHOICE_DEPTH = 1
 MARKET_GROUP_SEARCH_ITEMS_PER_GROUP = 100
@@ -1350,9 +1350,6 @@ def _find_director_character(user, corp_id):
     # Alliance Auth
     from allianceauth.eveonline.models import EveCharacter
     from esi.models import Token
-
-    # AA Example App
-    from indy_hub.services.esi_client import shared_client
 
     if not corp_id:
         return None
@@ -3895,43 +3892,13 @@ def material_exchange_debug_tokens(request, corp_id, tokens):
 
     results = []
 
-    # Reuse character corp check
-    def _character_matches(token) -> bool:
-        char_id = getattr(token, "character_id", None)
-        if not char_id:
-            return False
-        try:
-            char_obj = getattr(token, "character", None)
-            if char_obj and getattr(char_obj, "corporation_id", None) is not None:
-                return int(char_obj.corporation_id) == int(corp_id)
-        except Exception:
-            pass
-        try:
-            character_resource = esi.client.Character
-            operation = getattr(
-                character_resource, "get_characters_character_id", None
-            ) or getattr(character_resource, "GetCharactersCharacterId")
-            result_obj = operation(character_id=char_id)
-            char_info = result_obj.results()
-            if isinstance(char_info, dict):
-                corp_value = char_info.get("corporation_id")
-            else:
-                corp_value = None
-                for attr in ("model_dump", "dict", "to_dict"):
-                    converter = getattr(char_info, attr, None)
-                    if callable(converter):
-                        try:
-                            result = converter()
-                        except Exception:
-                            result = None
-                        if isinstance(result, dict):
-                            corp_value = result.get("corporation_id")
-                            break
-                if corp_value is None:
-                    corp_value = getattr(char_info, "corporation_id", None)
-            return int(corp_value or 0) == int(corp_id)
-        except Exception:
-            return False
+    try:
+        corporation_by_character = shared_client.fetch_character_corporation_ids(
+            token.character_id for token in qs
+        )
+    except ESIClientError as exc:
+        logger.warning("Failed to look up character affiliations: %s", exc)
+        corporation_by_character = {}
 
     for t in qs:
         try:
@@ -3949,7 +3916,7 @@ def material_exchange_debug_tokens(request, corp_id, tokens):
                         getattr(t, "corporation_id", None) is not None
                         and int(getattr(t, "corporation_id")) == int(corp_id)
                     )
-                    or _character_matches(t)
+                    or corporation_by_character.get(t.character_id) == int(corp_id)
                 ),
                 "scopes": scope_names,
             }

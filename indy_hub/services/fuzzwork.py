@@ -11,6 +11,9 @@ import requests
 # Alliance Auth
 from allianceauth.services.hooks import get_extension_logger
 
+# AA Example App
+from indy_hub.utils.http import USER_AGENT
+
 logger = get_extension_logger(__name__)
 
 
@@ -39,7 +42,9 @@ def fetch_fuzzwork_aggregates(
     )
 
     try:
-        response = requests.get(url, timeout=timeout)
+        response = requests.get(
+            url, headers={"User-Agent": USER_AGENT}, timeout=timeout
+        )
         response.raise_for_status()
         return response.json()
     except requests.RequestException as exc:

@@ -472,7 +472,7 @@ class ContractValidationTaskTest(TestCase):
 
     @patch("indy_hub.tasks.material_exchange_contracts._get_character_for_scope")
     @patch("indy_hub.tasks.material_exchange_contracts.shared_client")
-    def test_sync_esi_contracts_forces_refresh_when_cache_exists(
+    def test_sync_esi_contracts_fetches_contracts_when_cache_exists(
         self, mock_client, mock_get_char
     ):
         """Corp contract sync should bypass stale local cache on scheduled runs."""
@@ -503,7 +503,6 @@ class ContractValidationTaskTest(TestCase):
         mock_client.fetch_corporation_contracts.assert_called_once_with(
             corporation_id=self.config.corporation_id,
             character_id=111111111,
-            force_refresh=True,
         )
 
     @patch("indy_hub.tasks.material_exchange_contracts._get_character_for_scope")
@@ -556,7 +555,6 @@ class ContractValidationTaskTest(TestCase):
             corporation_id=self.config.corporation_id,
             contract_id=contract_id,
             character_id=111111111,
-            force_refresh=True,
         )
 
     @patch("indy_hub.tasks.material_exchange_contracts._get_character_for_scope")
@@ -891,7 +889,6 @@ class ContractValidationTaskTest(TestCase):
             corporation_id=self.config.corporation_id,
             contract_id=202,
             character_id=222222222,
-            force_refresh=True,
         )
         mock_notify_user.assert_called()
         mock_notify_multi.assert_called()
@@ -954,7 +951,6 @@ class ContractValidationTaskTest(TestCase):
             corporation_id=self.config.corporation_id,
             contract_id=203,
             character_id=222222222,
-            force_refresh=True,
         )
         mock_notify_user.assert_called()
         mock_notify_multi.assert_called()
@@ -1835,7 +1831,6 @@ class BuyOrderValidationTaskTest(TestCase):
             corporation_id=self.config.corporation_id,
             contract_id=227079145,
             character_id=222222222,
-            force_refresh=True,
         )
         mock_user.assert_not_called()
         mock_multi.assert_called()
@@ -1889,7 +1884,7 @@ class BuyOrderValidationTaskTest(TestCase):
 
     @patch("indy_hub.tasks.material_exchange_contracts._get_character_for_scope")
     @patch("indy_hub.tasks.material_exchange_contracts.shared_client")
-    def test_check_completed_contracts_forces_refresh_when_cache_exists(
+    def test_check_completed_contracts_fetches_contracts_when_cache_exists(
         self, mock_client, mock_get_char
     ):
         """Completion checks should refresh corp contracts even when cached rows exist."""
@@ -1920,7 +1915,6 @@ class BuyOrderValidationTaskTest(TestCase):
         mock_client.fetch_corporation_contracts.assert_called_once_with(
             corporation_id=self.config.corporation_id,
             character_id=222222222,
-            force_refresh=True,
         )
 
     @patch("indy_hub.tasks.material_exchange_contracts._log_buy_order_transactions")

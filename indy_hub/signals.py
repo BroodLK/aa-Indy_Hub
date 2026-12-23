@@ -123,7 +123,7 @@ def _has_valid_token_for_scopes(user, scopes: list[str]) -> bool:
             if not cache.add(refresh_lock_key, True, 10):
                 return False
             try:
-                token.refresh()
+                token.valid_access_token()
                 return True
             finally:
                 cache.set(refresh_cache_key, True, 30)

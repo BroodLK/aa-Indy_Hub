@@ -92,36 +92,6 @@ _BEANCOUNTER_PATTERN_BONUSES: list[tuple[re.Pattern[str], Decimal]] = [
 ]
 
 
-def _coerce_mapping(payload: object) -> dict:
-    if payload is None:
-        return {}
-    if isinstance(payload, dict):
-        return payload
-    for attr in ("model_dump", "dict", "to_dict"):
-        converter = getattr(payload, attr, None)
-        if callable(converter):
-            try:
-                result = converter()
-            except Exception:
-                result = None
-            if isinstance(result, dict):
-                return result
-    try:
-        return dict(payload)
-    except Exception:
-        return {}
-
-
-def _get_operation(resource_name: str, snake_name: str, camel_name: str):
-    resource = getattr(shared_client.client, resource_name, None)
-    if resource is None:
-        return None
-    operation = getattr(resource, snake_name, None) or getattr(
-        resource, camel_name, None
-    )
-    return operation if callable(operation) else None
-
-
 def _to_decimal(value) -> Decimal:
     try:
         return Decimal(str(value or 0))

@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
+- ESI: compatibility date is now `2026-11-19`. Static `/universe` routes (types, groups, stations) were removed from ESI at that date; this data now comes from the local SDE, with CCP's SDE REST API as fallback for newer IDs.
+- ESI: the client loads only the operations the app uses, and is built on first use instead of at import.
+- ESI: scheduled syncs honour the ESI cache timer, and stop at the first rate or error limit.
+- Public contracts: a region is fetched once per run instead of once per page, and each contract's items are fetched only once. `--max-pages` no longer has an effect.
+- SDE: `indy_hub_load_sde_industry` downloads only the two tables it needs, and keeps the existing rows if the import fails.
+- Type name lookups prefer published types; ship pickers list published ships only.
 - Permissions/Admin: removed global `Permission.__str__` monkeypatch and moved Indy Hub permission label formatting to local Group/User admin forms only.
 - Menu performance: menu hook is now cache-first and no longer computes heavy badge queries during navigation render.
 - Token Management UX/perf: `/indy_hub/esi/` now renders from lightweight/cached data first, then refreshes in background when changes are detected.
@@ -29,6 +35,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Fixed
 
+- ESI: unchanged data (HTTP 304) no longer empties system cost indices or division names.
+- ESI: station and location names, character skills and corporation membership were not read from ESI responses.
+- ESI: NPC stations are no longer looked up through the player structure route.
+- Tasks using `rate_limit_retry_task` are now bound, as the decorator requires.
 - ESI callback noise/perf: token management flow no longer requires blocking role-scope decorator path on initial page render.
 - Navigation responsiveness: Indy Hub menu displays immediately on cold cache and fills badge asynchronously when count becomes available.
 

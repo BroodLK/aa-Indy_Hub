@@ -6,17 +6,19 @@ from __future__ import annotations
 import csv
 import json
 import logging
+import tempfile
 from collections.abc import Iterable
 from pathlib import Path
+
+# Third Party
+import requests
+
+# Django
+from django.db import transaction
 
 # Alliance Auth (External Libs)
 from eve_sde.models import ItemType
 from eve_sde.sde_tasks import SDE_FOLDER as DEFAULT_SDE_FOLDER
-from eve_sde.sde_tasks import (
-    delete_sde_folder,
-    delete_sde_zip,
-    download_extract_sde,
-)
 
 # AA Example App
 from indy_hub.models import (
@@ -24,6 +26,7 @@ from indy_hub.models import (
     SdeIndustryActivityProduct,
     SdeMarketGroup,
 )
+from indy_hub.services.sde_lookup import download_sde_tables
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +93,7 @@ def _load_market_groups_from_jsonl(
     parent_updates: list[tuple[int, int]] = []
     group_ids: set[int] = set()
     for row in _iter_jsonl_rows(file_path):
-        group_id = _as_int(row.get("_key"))
+        group_id = _as_int(row.get("marketGroupID") or row.get("_key"))
         if not group_id:
             continue
         name = (row.get("name") or {}).get("en") or ""
@@ -406,12 +409,44 @@ def load_industry_sde(
         )
 
     folder = Path(sde_folder or DEFAULT_SDE_FOLDER)
+    options = {
+        "cleanup": cleanup,
+        "batch_size": batch_size,
+        "load_market_groups": load_market_groups,
+    }
 
-    if download:
-        logger.info("Downloading EVE SDE JSONL bundle...")
-        download_extract_sde()
-        folder = Path(DEFAULT_SDE_FOLDER)
+    if not download:
+        return _import_industry_tables(folder, **options)
+    if keep_sde_folder:
+        _download_industry_tables(folder, load_market_groups=load_market_groups)
+        return _import_industry_tables(folder, **options)
+    with tempfile.TemporaryDirectory(prefix="indy_hub_sde_") as temp_folder:
+        folder = Path(temp_folder)
+        _download_industry_tables(folder, load_market_groups=load_market_groups)
+        return _import_industry_tables(folder, **options)
 
+
+def _download_industry_tables(folder: Path, *, load_market_groups: bool) -> None:
+    """Fetch only the tables this import needs, not the full SDE archive."""
+    tables = ["blueprints"]
+    if load_market_groups:
+        tables.append("marketGroups")
+    try:
+        release = download_sde_tables(tables, folder)
+    except (requests.RequestException, KeyError, ValueError) as exc:
+        raise SdeIndustryLoadError(f"SDE download failed: {exc}") from exc
+    logger.info("Downloaded SDE release %s (%s)", release, ", ".join(tables))
+
+
+@transaction.atomic
+def _import_industry_tables(
+    folder: Path,
+    *,
+    cleanup: bool,
+    batch_size: int,
+    load_market_groups: bool,
+) -> dict[str, int]:
+    """Import SDE JSON Lines files; the old rows survive if anything fails."""
     results: dict[str, int] = {}
 
     market_groups_file = folder / "marketGroups.jsonl"
@@ -471,15 +506,5 @@ def load_industry_sde(
         logger.warning(
             "industryActivityMaterials.jsonl not found; material requirements will be missing."
         )
-
-    if download and not keep_sde_folder:
-        try:
-            delete_sde_zip()
-        except Exception:
-            pass
-        try:
-            delete_sde_folder()
-        except Exception:
-            pass
 
     return results

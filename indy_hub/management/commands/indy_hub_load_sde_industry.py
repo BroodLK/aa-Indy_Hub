@@ -12,7 +12,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--no-download",
             action="store_true",
-            help="Do not download the SDE bundle; use existing folder.",
+            help="Do not download the SDE tables; use existing folder.",
         )
         parser.add_argument(
             "--sde-folder",

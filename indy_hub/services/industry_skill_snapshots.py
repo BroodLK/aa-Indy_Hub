@@ -40,104 +40,6 @@ MANUFACTURING_ACTIVITY_IDS = {1}
 RESEARCH_ACTIVITY_IDS = {3, 4, 5, 8}
 REACTION_ACTIVITY_IDS = {9, 11}
 
-_SKILLS_OPERATION_UNAVAILABLE = False
-
-try:
-    # Alliance Auth
-    from esi.exceptions import HTTPNotModified
-except ImportError:  # pragma: no cover - older django-esi
-    HTTPNotModified = None
-
-
-def fetch_character_skill_levels(
-    character_id: int,
-    *,
-    force_refresh: bool = False,
-) -> dict[int, dict[str, int]]:
-    """Fetch raw skill levels for one character from ESI."""
-    global _SKILLS_OPERATION_UNAVAILABLE
-
-    if _SKILLS_OPERATION_UNAVAILABLE:
-        raise ESIUnmodifiedError("ESI skills operation unavailable")
-
-    token = Token.get_token(character_id, SKILLS_SCOPE)
-    client = shared_client.client
-    skills_resource = getattr(client, "Skills", None)
-    operation_fn = None
-    if skills_resource is not None:
-        operation_fn = getattr(
-            skills_resource,
-            "get_characters_character_id_skills",
-            None,
-        ) or getattr(skills_resource, "GetCharactersCharacterIdSkills", None)
-    if operation_fn is None:
-        character_resource = client.Character
-        operation_fn = getattr(
-            character_resource,
-            "get_characters_character_id_skills",
-            None,
-        ) or getattr(character_resource, "GetCharactersCharacterIdSkills", None)
-    if not callable(operation_fn):
-        _SKILLS_OPERATION_UNAVAILABLE = True
-        raise ESIUnmodifiedError("ESI skills operation unavailable")
-
-    request_kwargs = {"If-None-Match": ""} if force_refresh else {}
-    try:
-        result_obj = operation_fn(
-            character_id=character_id,
-            token=token,
-            **request_kwargs,
-        )
-        payload = result_obj.results()
-    except Exception as exc:
-        if HTTPNotModified and isinstance(exc, HTTPNotModified):
-            try:
-                result_obj = operation_fn(
-                    character_id=character_id,
-                    token=token,
-                    **request_kwargs,
-                )
-                payload = result_obj.results(use_cache=True)
-            except Exception as cache_exc:
-                logger.debug(
-                    "Failed to retrieve cached skills for character %s after 304: %s",
-                    character_id,
-                    cache_exc,
-                )
-                raise ESIUnmodifiedError(
-                    "ESI skills not modified and no cache available"
-                ) from cache_exc
-        else:
-            exc_text = str(exc)
-            if "GetCharactersCharacterIdSkills" in exc_text and "not found" in exc_text:
-                _SKILLS_OPERATION_UNAVAILABLE = True
-                raise ESIUnmodifiedError("ESI skills operation unavailable") from exc
-            if "is not of type 'string'" in exc_text:
-                access_token = token.valid_access_token()
-                payload = operation_fn(
-                    character_id=character_id,
-                    token=access_token,
-                    **request_kwargs,
-                ).results()
-            else:
-                raise
-
-    skills = payload.get("skills", []) if payload else []
-    levels: dict[int, dict[str, int]] = {}
-    for skill in skills:
-        if not isinstance(skill, dict):
-            continue
-        skill_id = skill.get("skill_id")
-        if not skill_id:
-            continue
-        active_level = int(skill.get("active_skill_level") or 0)
-        trained_level = int(skill.get("trained_skill_level") or 0)
-        levels[int(skill_id)] = {
-            "active": active_level,
-            "trained": trained_level,
-        }
-    return levels
-
 
 def update_skill_snapshot(
     user: User,
@@ -292,10 +194,7 @@ def build_slot_overview_rows(
         if refresh_skills and not skills_missing:
             if snapshot is None:
                 try:
-                    levels = fetch_character_skill_levels(
-                        character_id,
-                        force_refresh=True,
-                    )
+                    levels = shared_client.fetch_character_skill_levels(character_id)
                     snapshot = update_skill_snapshot(user, character_id, levels)
                 except ESIUnmodifiedError:
                     skills_missing = True
@@ -308,7 +207,7 @@ def build_slot_overview_rows(
                     skills_missing = True
             elif _skill_snapshot_stale(snapshot):
                 try:
-                    levels = fetch_character_skill_levels(character_id)
+                    levels = shared_client.fetch_character_skill_levels(character_id)
                     snapshot = update_skill_snapshot(user, character_id, levels)
                 except ESIUnmodifiedError:
                     pass

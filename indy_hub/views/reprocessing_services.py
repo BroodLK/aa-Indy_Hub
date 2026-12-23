@@ -1914,6 +1914,7 @@ def _resolve_type_id_from_text(type_text: str) -> int | None:
         for candidate in deduped_candidates:
             exact_match = (
                 ItemType.objects.filter(name__iexact=candidate)
+                .order_by("-published", "id")
                 .values_list("id", flat=True)
                 .first()
             )
@@ -1928,7 +1929,7 @@ def _resolve_type_id_from_text(type_text: str) -> int | None:
             with connection.cursor() as cursor:
                 for candidate in deduped_candidates:
                     cursor.execute(
-                        "SELECT id FROM eve_sde_itemtype WHERE lower(name)=lower(%s) LIMIT 1",
+                        "SELECT id FROM eve_sde_itemtype WHERE lower(name)=lower(%s) ORDER BY published DESC, id LIMIT 1",
                         [candidate],
                     )
                     row = cursor.fetchone()
@@ -1954,6 +1955,7 @@ def _resolve_type_id_from_text(type_text: str) -> int | None:
                                 '-'
                             )
                         ) = lower(%s)
+                        ORDER BY published DESC, id
                         LIMIT 1
                         """,
                         ["\u2011", "\u2013", "\u2014", "\u2212", candidate],

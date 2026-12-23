@@ -86,38 +86,25 @@ class ScanPublicContractsTests(TestCase):
             }
         ]
         types = {
-            STORMBRINGER: {"name": "Stormbringer", "group_id": 419},
-            MODULE: {"name": "Damage Control II", "group_id": 60},
+            STORMBRINGER: {"name": "Stormbringer", "group_id": 419, "category_id": 6},
+            MODULE: {"name": "Damage Control II", "group_id": 60, "category_id": 7},
         }
-        groups = {419: {"category_id": 6}, 60: {"category_id": 7}}
 
         def fake_run(operation, **kwargs):
             if operation == "get_contracts_public_region_id":
-                if kwargs["region_id"] == 10000066 and kwargs["page"] == 1:
+                if kwargs["region_id"] == 10000066:
                     return contracts
                 return []
             if operation == "get_contracts_public_items_contract_id":
                 return items
-            if operation == "get_universe_structures_structure_id":
-                return {"solar_system_id": 30005137}
-            if operation == "get_universe_types_type_id":
-                return types[kwargs["type_id"]]
-            if operation == "get_universe_groups_group_id":
-                return groups[kwargs["group_id"]]
             raise AssertionError(f"unexpected operation {operation}")
 
         with (
             patch.object(
                 scanner, "_resolve_operation", side_effect=lambda _tag, op: op
             ),
-            patch.object(
-                scanner,
-                "_run_openapi_operation",
-                side_effect=lambda op, prefer_disable_etag=True, **kw: fake_run(
-                    op, **kw
-                ),
-            ),
-            patch.object(scanner.apps, "is_installed", return_value=False),
+            patch.object(scanner, "_run_openapi_operation", side_effect=fake_run),
+            patch.object(scanner, "get_type_info", return_value=types),
         ):
             return scanner.scan_public_contracts(max_pages=2)
 

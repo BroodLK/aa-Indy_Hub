@@ -11,6 +11,9 @@ import requests
 # Alliance Auth
 from allianceauth.services.hooks import get_extension_logger
 
+# AA Example App
+from indy_hub.utils.http import USER_AGENT
+
 logger = get_extension_logger(__name__)
 
 EVEREF_INDUSTRY_COST_URL = "https://api.everef.net/v1/industry/cost"
@@ -53,7 +56,7 @@ def fetch_industry_cost(
             timeout=timeout,
             headers={
                 "Accept": "application/json",
-                "User-Agent": "aa-Indy_Hub/1.0 everef-industry",
+                "User-Agent": USER_AGENT,
             },
         )
         response.raise_for_status()

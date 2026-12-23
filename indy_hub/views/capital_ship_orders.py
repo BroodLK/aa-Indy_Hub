@@ -168,6 +168,7 @@ def _load_base_capital_ship_options() -> list[dict[str, object]]:
 
     options_by_type_id: dict[int, dict[str, object]] = {}
     type_rows = ItemType.objects.filter(
+        published=True,
         group__category_id=6,
         group__name__in=list(_SDE_GROUP_NAME_TO_SHIP_CLASS.keys()),
     ).values_list("id", "name", "group__name")

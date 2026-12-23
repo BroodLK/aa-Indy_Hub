@@ -2338,6 +2338,8 @@ def _resolve_type_ids_for_sell_estimate_texts(
         exact_rows = (
             ItemType.objects.annotate(name_lookup_key=Lower("name"))
             .filter(name_lookup_key__in=candidate_keys)
+            # Unpublished types can share a name with the real item.
+            .order_by("-published", "id")
             .values_list("id", "name_lookup_key")
         )
         for raw_type_id, raw_lookup_key in exact_rows:
@@ -2367,6 +2369,7 @@ def _resolve_type_ids_for_sell_estimate_texts(
                     )
                 )
                 .filter(name_lookup_key__in=unresolved_lookup_keys)
+                .order_by("-published", "id")
                 .values_list("id", "name_lookup_key")
             )
             for raw_type_id, raw_lookup_key in normalized_rows:
@@ -2387,6 +2390,7 @@ def _resolve_type_ids_for_sell_estimate_texts(
             exact_rows = (
                 EveType.objects.annotate(name_lookup_key=Lower("name"))
                 .filter(name_lookup_key__in=unresolved_keys)
+                .order_by("-published", "id")
                 .values_list("id", "name_lookup_key")
             )
             for raw_type_id, raw_lookup_key in exact_rows:
@@ -2416,6 +2420,7 @@ def _resolve_type_ids_for_sell_estimate_texts(
                         )
                     )
                     .filter(name_lookup_key__in=unresolved_keys)
+                    .order_by("-published", "id")
                     .values_list("id", "name_lookup_key")
                 )
                 for raw_type_id, raw_lookup_key in normalized_rows:
@@ -2456,7 +2461,7 @@ def _resolve_type_ids_for_sell_estimate_texts(
             with connection.cursor() as cursor:
                 try:
                     cursor.execute(
-                        "SELECT id, LOWER(name) FROM eve_sde_itemtype WHERE LOWER(name) IN %s",
+                        "SELECT id, LOWER(name) FROM eve_sde_itemtype WHERE LOWER(name) IN %s ORDER BY published DESC, id",
                         [tuple(unresolved_keys)],
                     )
                     for raw_type_id, raw_lookup_key in cursor.fetchall():
@@ -2473,7 +2478,7 @@ def _resolve_type_ids_for_sell_estimate_texts(
                 if unresolved_keys:
                     try:
                         cursor.execute(
-                            "SELECT id, LOWER(name) FROM eveuniverse_evetype WHERE LOWER(name) IN %s",
+                            "SELECT id, LOWER(name) FROM eveuniverse_evetype WHERE LOWER(name) IN %s ORDER BY published DESC, id",
                             [tuple(unresolved_keys)],
                         )
                         for raw_type_id, raw_lookup_key in cursor.fetchall():

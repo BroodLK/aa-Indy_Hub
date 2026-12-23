@@ -40,6 +40,7 @@ from ..models import (
 from ..services.craft_materials import (
     build_multi_product_materials_tree,
 )
+from ..services.esi_client import shared_client
 from ..services.everef import (
     EVERefError,
     fetch_industry_cost,
@@ -48,7 +49,6 @@ from ..services.everef import (
 from ..services.industry_environment import resolve_craft_system_context
 from ..services.industry_skill_snapshots import (
     build_slot_overview_rows,
-    fetch_character_skill_levels,
     update_skill_snapshot,
 )
 from ..services.production_material_sources import (
@@ -317,7 +317,7 @@ def _get_schedule_character_skill_levels(
 
     for character_id in missing_character_ids:
         try:
-            levels = fetch_character_skill_levels(character_id)
+            levels = shared_client.fetch_character_skill_levels(character_id)
             snapshot = update_skill_snapshot(user, character_id, levels)
             results[character_id] = _normalize_snapshot_skill_levels(
                 snapshot.skill_levels

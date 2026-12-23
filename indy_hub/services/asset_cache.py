@@ -43,8 +43,8 @@ from indy_hub.services.esi_client import (
     ESIUnmodifiedError,
     shared_client,
 )
-from indy_hub.services.providers import esi_provider
-from indy_hub.utils.eve import resolve_location_name
+from indy_hub.services.sde_lookup import get_station_name
+from indy_hub.utils.eve import is_station_id
 
 PLACEHOLDER_PREFIX = "Structure "
 
@@ -54,7 +54,6 @@ STRUCTURE_PLACEHOLDER_TTL = timedelta(hours=6)
 STRUCTURE_NAME_TTL = timedelta(hours=STRUCTURE_NAME_STALE_HOURS)
 
 logger = get_extension_logger(__name__)
-esi = esi_provider
 
 _CORP_HANGAR_FLAG_BY_DIVISION = {
     1: "CorpSAG1",
@@ -774,89 +773,48 @@ def _cache_corp_structure_names(corporation_id: int) -> dict[int, str]:
 
 def _get_character_for_scope(corporation_id: int, scope: str) -> int:
     """Find a character in the corporation with the required ESI scope."""
-    tokens = Token.objects.none()
-    character_ids = list(
+    character_ids = set(
         EveCharacter.objects.filter(corporation_id=corporation_id).values_list(
             "character_id", flat=True
         )
     )
-    character_ids_set = {int(cid) for cid in character_ids if cid is not None}
-    try:
-        tokens = Token.objects.all()
-        if character_ids:
-            tokens = tokens.filter(character_id__in=character_ids)
-        if hasattr(tokens, "require_valid"):
-            tokens = tokens.require_valid()
-    except Exception:
-        logger.debug(
-            "Unable to load tokens for corporation %s while checking scope %s",
-            corporation_id,
-            scope,
-            exc_info=True,
-        )
-
+    tokens = Token.objects.all()
+    if character_ids:
+        tokens = tokens.filter(character_id__in=character_ids)
     if not tokens.exists():
         raise ESITokenError(
             f"No tokens found for corporation {corporation_id}. "
             "At least one corporation member must login to grant ESI scopes."
         )
 
-    def _character_matches_corp(token) -> bool:
-        try:
-            if character_ids_set and int(token.character_id or 0) in character_ids_set:
-                return True
-            char_obj = getattr(token, "character", None)
-            if char_obj and getattr(char_obj, "corporation_id", None) is not None:
-                return int(char_obj.corporation_id) == int(corporation_id)
-        except Exception:
-            pass
-        try:
-            character_resource = esi.client.Character
-            operation = getattr(
-                character_resource, "get_characters_character_id", None
-            ) or getattr(character_resource, "GetCharactersCharacterId")
-            result_obj = operation(character_id=int(token.character_id))
-            char_info = result_obj.results()
-            if isinstance(char_info, dict):
-                corp_id = char_info.get("corporation_id")
-            else:
-                corp_id = None
-                for attr in ("model_dump", "dict", "to_dict"):
-                    converter = getattr(char_info, attr, None)
-                    if callable(converter):
-                        try:
-                            result = converter()
-                        except Exception:
-                            result = None
-                        if isinstance(result, dict):
-                            corp_id = result.get("corporation_id")
-                            break
-                if corp_id is None:
-                    corp_id = getattr(char_info, "corporation_id", None)
-            return int(corp_id or 0) == int(corporation_id)
-        except Exception:
-            return False
-
-    for token in tokens:
-        try:
-            scope_names = list(token.scopes.values_list("name", flat=True))
-            if scope in scope_names and _character_matches_corp(token):
-                return int(token.character_id)
-        except Exception:
-            continue
-
-    raise ESITokenError(
-        f"No character in corporation {corporation_id} has scope '{scope}'. "
-        "Ask a member to grant this scope."
+    # Filter by scope first so only tokens that can be used are refreshed.
+    scoped_character_ids = list(
+        tokens.require_scopes([scope])
+        .require_valid()
+        .values_list("character_id", flat=True)
     )
-
-    for token in tokens:
+    if scoped_character_ids and not character_ids:
+        # Alliance Auth knows no member of this corporation: ask ESI, in bulk.
         try:
-            scope_names = list(token.scopes.values_list("name", flat=True))
-            if scope in scope_names and _character_matches_corp(token):
-                return int(token.character_id)
-        except Exception:
-            continue
+            affiliations = shared_client.fetch_character_corporation_ids(
+                scoped_character_ids
+            )
+        except ESIRateLimitError:
+            raise
+        except ESIClientError as exc:
+            logger.warning(
+                "Failed to look up affiliations for corporation %s: %s",
+                corporation_id,
+                exc,
+            )
+            affiliations = {}
+        scoped_character_ids = [
+            character_id
+            for character_id in scoped_character_ids
+            if affiliations.get(int(character_id)) == int(corporation_id)
+        ]
+    if scoped_character_ids:
+        return int(scoped_character_ids[0])
 
     raise ESITokenError(
         f"No character in corporation {corporation_id} has scope '{scope}'. "
@@ -1307,19 +1265,12 @@ def resolve_structure_names(
 
     # Batch DB writes to optimize performance
     structures_to_cache = []
-    # Standard Library
-    import time
-
     missing_positive = [sid for sid in list(missing) if sid > 0]
     total_to_resolve = len(missing_positive)
 
     forbidden_attempts = 0
     token_failure_attempts = 0
     direct_resolved = 0
-
-    # NPC stations have IDs < 61000 and cannot be fetched via /universe/structures/
-    # They should only be resolved via /universe/names/ (public endpoint)
-    npc_station_threshold = 61000
 
     # If async scheduling is enabled and Celery is not eager, avoid doing
     # synchronous per-structure authenticated lookups (these are slow).
@@ -1341,29 +1292,26 @@ def resolve_structure_names(
             except Exception as exc:
                 logger.debug("Failed to update task progress: %s", exc)
 
-        # Resolve NPC stations via /universe/stations before falling back.
-        if structure_id < npc_station_threshold:
-            name = resolve_location_name(
-                structure_id,
-                force_refresh=True,
-                allow_public=True,
-            )
-            if name and not str(name).startswith(PLACEHOLDER_PREFIX):
+        # NPC stations come from the SDE; /universe/structures/ rejects them. Any
+        # that are missing locally go through /universe/names/ in one batch below.
+        if is_station_id(structure_id):
+            name = get_station_name(structure_id)
+            if name:
                 known[structure_id] = name
-                structure_payload = {
-                    "structure_id": structure_id,
-                    "name": name,
-                    "last_resolved": timezone.now(),
-                }
-                structures_to_cache.append(structure_payload)
+                missing.remove(structure_id)
+                structures_to_cache.append(
+                    {
+                        "structure_id": structure_id,
+                        "name": name,
+                        "last_resolved": timezone.now(),
+                    }
+                )
             continue
 
         if do_sync_esi:
             resolved = False
             for cid in candidate_characters:
                 try:
-                    # Add small delay to avoid ESI rate limit (100 requests per 30 seconds ~= 3.3 per second)
-                    time.sleep(0.3)
                     name = shared_client.fetch_structure_name(structure_id, cid)
                 except ESIForbiddenError:
                     forbidden_attempts += 1
@@ -1371,6 +1319,14 @@ def resolve_structure_names(
                 except ESITokenError:
                     token_failure_attempts += 1
                     continue
+                except ESIRateLimitError as exc:
+                    logger.warning(
+                        "ESI rate limit hit while resolving structure names; "
+                        "leaving the rest for a later run: %s",
+                        exc,
+                    )
+                    do_sync_esi = False
+                    break
 
                 if not name:
                     continue
@@ -1407,7 +1363,8 @@ def resolve_structure_names(
 
             # Cache placeholders for any remaining missing IDs (including stale placeholders)
             # so subsequent calls won't schedule again for a while.
-            for sid in list(missing_positive):
+            pending = [sid for sid in missing_positive if sid in missing]
+            for sid in pending:
                 if sid not in known or _is_stale_placeholder(int(sid)):
                     placeholder = f"{PLACEHOLDER_PREFIX}{int(sid)}"
                     known[int(sid)] = placeholder
@@ -1420,7 +1377,7 @@ def resolve_structure_names(
                     )
 
             cache_structure_names_bulk.delay(
-                list({int(sid) for sid in missing_positive}),
+                list({int(sid) for sid in pending}),
                 character_id=int(character_id) if character_id else None,
                 owner_user_id=int(getattr(user, "id", 0) or 0) if user else None,
             )
@@ -1447,7 +1404,13 @@ def resolve_structure_names(
                     len(still_missing_int32),
                     len(still_missing) - len(still_missing_int32),
                 )
-                public_names = shared_client.resolve_ids_to_names(still_missing_int32)
+                try:
+                    public_names = shared_client.resolve_ids_to_names(
+                        still_missing_int32
+                    )
+                except ESIRateLimitError as exc:
+                    logger.warning("ESI rate limit hit while resolving names: %s", exc)
+                    public_names = {}
                 for structure_id, name in public_names.items():
                     known[structure_id] = name
                     structures_to_cache.append(
@@ -1531,43 +1494,29 @@ def _refresh_corp_divisions(corporation_id: int) -> tuple[dict[int, str], bool]:
                 division_name or f"Hangar Division {division_num}"
             )
 
+    if not divisions:
+        # A failed request must not erase the names we already have.
+        return divisions, scope_missing
+
     with transaction.atomic():
         CachedCorporationDivision.objects.filter(corporation_id=corporation_id).delete()
-        if divisions:
-            CachedCorporationDivision.objects.bulk_create(
-                [
-                    CachedCorporationDivision(
-                        corporation_id=corporation_id,
-                        division=div_num,
-                        name=div_name,
-                        synced_at=now,
-                    )
-                    for div_num, div_name in divisions.items()
-                ],
-                batch_size=20,
-            )
+        CachedCorporationDivision.objects.bulk_create(
+            [
+                CachedCorporationDivision(
+                    corporation_id=corporation_id,
+                    division=div_num,
+                    name=div_name,
+                    synced_at=now,
+                )
+                for div_num, div_name in divisions.items()
+            ],
+            batch_size=20,
+        )
     return divisions, scope_missing
 
 
 def _corp_wallet_divisions_cache_key(corporation_id: int) -> str:
     return f"indy_hub:corp_wallet_divisions:{int(corporation_id)}:v1"
-
-
-def _coerce_divisions_payload(payload) -> dict:
-    if isinstance(payload, list):
-        payload = payload[0] if payload else {}
-    if isinstance(payload, dict):
-        return payload
-    for attr in ("model_dump", "dict", "to_dict"):
-        converter = getattr(payload, attr, None)
-        if callable(converter):
-            try:
-                result = converter()
-            except Exception:
-                result = None
-            if isinstance(result, dict):
-                return result
-    return {}
 
 
 def _fetch_corporation_divisions_payload(corporation_id: int) -> tuple[dict, bool]:
@@ -1576,26 +1525,10 @@ def _fetch_corporation_divisions_payload(corporation_id: int) -> tuple[dict, boo
         character_id = _get_character_for_scope(
             corporation_id, "esi-corporations.read_divisions.v1"
         )
-        token_obj = Token.get_token(character_id, "esi-corporations.read_divisions.v1")
-        operation = getattr(
-            esi.client.Corporation,
-            "get_corporations_corporation_id_divisions",
-            None,
+        payload = shared_client.fetch_corporation_divisions(
+            int(corporation_id), character_id=character_id
         )
-        if operation is None:
-            operation = getattr(
-                esi.client.Corporation,
-                "GetCorporationsCorporationIdDivisions",
-                None,
-            )
-        if operation is None:
-            raise AttributeError("Corporation divisions operation not available")
-        result_obj = operation(
-            corporation_id=corporation_id,
-            token=token_obj,
-        )
-        divisions_data = _coerce_divisions_payload(result_obj.results())
-        return divisions_data, scope_missing
+        return payload, scope_missing
     except ESITokenError:
         scope_missing = True
     except Exception as exc:  # pragma: no cover - defensive
@@ -1621,6 +1554,9 @@ def _refresh_corp_wallet_divisions(corporation_id: int) -> tuple[dict[int, str],
             divisions[int(division_num)] = (
                 str(division_name or "").strip() or f"Wallet Division {division_num}"
             )
+
+    if not divisions:
+        return divisions, scope_missing
 
     cache.set(
         _corp_wallet_divisions_cache_key(corporation_id),

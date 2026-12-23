@@ -37,13 +37,6 @@ from django.views.decorators.http import require_POST
 from allianceauth.authentication.models import CharacterOwnership
 from allianceauth.eveonline.models import EveCharacter
 from allianceauth.services.hooks import get_extension_logger
-from esi.errors import TokenError
-from esi.exceptions import (
-    ESIBucketLimitException,
-    ESIErrorLimitException,
-    HTTPError,
-    HTTPNotModified,
-)
 from esi.models import CallbackRedirect, Token
 from esi.views import sso_redirect
 
@@ -65,8 +58,13 @@ from ..models import (
 )
 from ..notifications import build_site_url, notify_user
 from ..services.dashboard_hooks import get_capital_orders_dashboard_data
-from ..services.esi_client import ESIClientError, ESITokenError
-from ..services.providers import esi_provider
+from ..services.esi_client import (
+    ESIClientError,
+    ESIForbiddenError,
+    ESITokenError,
+    ESIUnmodifiedError,
+    shared_client,
+)
 from ..services.simulations import summarize_simulations
 from ..tasks.industry import (
     CORP_ASSETS_SCOPE,
@@ -255,25 +253,6 @@ def _fetch_character_corporation_roles_with_token(
             return [str(item) for item in value if item]
         return []
 
-    def _coerce_mapping(value: object) -> dict:
-        if value is None:
-            return {}
-        if isinstance(value, dict):
-            return value
-        for attr_name in ("model_dump", "dict", "to_dict"):
-            func = getattr(value, attr_name, None)
-            if callable(func):
-                try:
-                    data = func()
-                except TypeError:
-                    data = func
-                if isinstance(data, dict):
-                    return data
-        try:
-            return dict(value)
-        except Exception:
-            return {}
-
     def _roles_from_snapshot(snapshot: CharacterRoles) -> set[str]:
         collected: set[str] = set()
         for key in ("roles", "roles_at_hq", "roles_at_base", "roles_at_other"):
@@ -300,112 +279,19 @@ def _fetch_character_corporation_roles_with_token(
 
     force_refresh = cached_roles is None and (snapshot is None)
     try:
-        character_resource = esi_provider.client.Character
-        operation_fn = getattr(
-            character_resource,
-            "get_characters_character_id_roles",
-            None,
-        ) or getattr(character_resource, "GetCharactersCharacterIdRoles")
-        try:
-            request_kwargs = {"If-None-Match": ""} if force_refresh else {}
-            result_obj = operation_fn(
-                character_id=token_obj.character_id,
-                token=token_obj,
-                **request_kwargs,
-            )
-            payload = result_obj.results()
-        except Exception as exc:
-            if "is not of type 'string'" not in str(exc):
-                raise
-            access_token = token_obj.valid_access_token()
-            request_kwargs = {"If-None-Match": ""} if force_refresh else {}
-            result_obj = operation_fn(
-                character_id=token_obj.character_id,
-                token=access_token,
-                **request_kwargs,
-            )
-            payload = result_obj.results()
-    except HTTPNotModified:
-        # Try to get cached data from django-esi first
-        try:
-            result_obj = operation_fn(
-                character_id=token_obj.character_id,
-                token=token_obj,
-            )
-            payload = result_obj.results(use_cache=True)
-            # If we got here, we successfully retrieved cached data, continue to process it
-        except Exception:
-            # Fall back to our local cache/database
-            cached_roles = cache.get(cache_key)
-            if cached_roles:
-                return {str(role).upper() for role in cached_roles if role}
-            snapshot = CharacterRoles.objects.filter(
-                character_id=token_obj.character_id
-            ).first()
-            if snapshot:
-                return _roles_from_snapshot(snapshot)
-            logger.debug(
-                "ESI roles endpoint returned 304 without cache for character %s",
-                token_obj.character_id,
-            )
-            return None
-    except (ESIErrorLimitException, ESIBucketLimitException) as exc:
-        raise ESIClientError(
-            "ESI rate limit reached while fetching roles for character "
-            f"{token_obj.character_id}: {exc}"
-        ) from exc
-    except HTTPError as exc:
-        status_code = getattr(exc, "status_code", None)
-        response_text = getattr(exc, "data", None)
-        if response_text is None:
-            response = getattr(exc, "response", None)
-            response_text = getattr(response, "text", None) if response else None
-        if status_code == 304:
-            cached_roles = cache.get(cache_key)
-            if cached_roles:
-                return {str(role).upper() for role in cached_roles if role}
-            snapshot = CharacterRoles.objects.filter(
-                character_id=token_obj.character_id
-            ).first()
-            if snapshot:
-                return _roles_from_snapshot(snapshot)
-            logger.debug(
-                "ESI roles endpoint returned 304 without cache for character %s",
-                token_obj.character_id,
-            )
-            return None
-        if status_code in (401, 403):
-            raise ESITokenError(
-                f"Token validation failed for character {token_obj.character_id}"
-            ) from exc
-        raise ESIClientError(
-            "ESI request failed for character "
-            f"{token_obj.character_id} roles (status {status_code}): {response_text or exc}"
-        ) from exc
-    except TokenError as exc:
+        payload = shared_client.fetch_character_corporation_roles(
+            token_obj.character_id,
+            force_refresh=force_refresh,
+            token=token_obj,
+        )
+    except ESIUnmodifiedError:
+        if cached_roles:
+            return {str(role).upper() for role in cached_roles if role}
+        return _roles_from_snapshot(snapshot) if snapshot else None
+    except ESIForbiddenError as exc:
         raise ESITokenError(
             f"Token validation failed for character {token_obj.character_id}"
         ) from exc
-    except Exception as exc:
-        raise ESIClientError(
-            f"ESI request failed for character {token_obj.character_id} roles: {exc}"
-        ) from exc
-
-    if isinstance(payload, list):
-        payload = payload[0] if payload else {}
-    payload = _coerce_mapping(payload)
-    if not isinstance(payload, dict):
-        logger.debug(
-            "ESI roles endpoint returned unexpected payload type for %s: %s",
-            token_obj.character_id,
-            type(payload),
-        )
-        snapshot = CharacterRoles.objects.filter(
-            character_id=token_obj.character_id
-        ).first()
-        if snapshot:
-            return _roles_from_snapshot(snapshot)
-        return None
 
     role_payload = {
         "roles": _coerce_list(payload.get("roles")),

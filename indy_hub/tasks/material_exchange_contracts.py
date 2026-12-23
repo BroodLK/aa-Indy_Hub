@@ -735,6 +735,7 @@ def _get_structure_name(
 
 
 @shared_task(
+    bind=True,
     autoretry_for=(Exception,),
     retry_kwargs={"max_retries": 3, "countdown": 10},
     rate_limit="500/m",
@@ -742,7 +743,7 @@ def _get_structure_name(
     soft_time_limit=580,
 )
 @rate_limit_retry_task
-def sync_esi_contracts():
+def sync_esi_contracts(self):
     """
     Fetch corporation contracts from ESI and store/update them in the database.
 
@@ -1208,7 +1209,10 @@ def sync_reprocessing_character_contracts() -> None:
     synced_contract_count = 0
     synced_item_count = 0
     synced_items_contract_ids: set[int] = set()
+    rate_limited = False
     for character_id in participant_character_ids:
+        if rate_limited:
+            break
         try:
             contracts = shared_client.fetch_character_contracts(
                 character_id=character_id
@@ -1223,7 +1227,7 @@ def sync_reprocessing_character_contracts() -> None:
                 character_id,
                 exc,
             )
-            continue
+            break
         except (ESITokenError, ESIForbiddenError) as exc:
             logger.debug(
                 _reprocessing_log("Skipping character contract sync for %s: %s"),
@@ -1315,6 +1319,13 @@ def sync_reprocessing_character_contracts() -> None:
             except ESIUnmodifiedError:
                 synced_items_contract_ids.add(contract_id)
                 continue
+            except ESIRateLimitError as exc:
+                logger.warning(
+                    "ESI rate limit during contract item sync; resuming next cycle: %s",
+                    exc,
+                )
+                rate_limited = True
+                break
             except ESIClientError as exc:
                 if "404" in str(exc):
                     logger.debug(
@@ -1966,7 +1977,6 @@ def _sync_contracts_for_corporation(corporation_id: int):
         contracts = shared_client.fetch_corporation_contracts(
             corporation_id=corporation_id,
             character_id=character_id,
-            force_refresh=True,
         )
         if not isinstance(contracts, list):
             logger.warning(
@@ -2194,7 +2204,6 @@ def _sync_contracts_for_corporation(corporation_id: int):
                         corporation_id=corporation_id,
                         contract_id=contract_id,
                         character_id=character_id,
-                        force_refresh=True,
                     )
                     if not isinstance(contract_items, list):
                         logger.warning(
@@ -2319,6 +2328,7 @@ def _sync_contracts_for_corporation(corporation_id: int):
 
 
 @shared_task(
+    bind=True,
     autoretry_for=(Exception,),
     retry_kwargs={"max_retries": 3, "countdown": 10},
     rate_limit="500/m",
@@ -2326,7 +2336,7 @@ def _sync_contracts_for_corporation(corporation_id: int):
     soft_time_limit=580,
 )
 @rate_limit_retry_task
-def validate_material_exchange_sell_orders():
+def validate_material_exchange_sell_orders(self):
     """
     Validate pending sell orders against cached ESI contracts in the database.
 
@@ -2432,6 +2442,7 @@ def validate_material_exchange_sell_orders():
 
 
 @shared_task(
+    bind=True,
     autoretry_for=(Exception,),
     retry_kwargs={"max_retries": 3, "countdown": 10},
     rate_limit="500/m",
@@ -2439,7 +2450,7 @@ def validate_material_exchange_sell_orders():
     soft_time_limit=580,
 )
 @rate_limit_retry_task
-def validate_material_exchange_buy_orders():
+def validate_material_exchange_buy_orders(self):
     """
     Validate pending buy orders against cached ESI contracts in the database.
 
@@ -4726,7 +4737,6 @@ def _refresh_contract_items_for_validation(contract) -> bool:
             corporation_id=corporation_id,
             contract_id=contract_id,
             character_id=character_id,
-            force_refresh=True,
         )
         if not isinstance(contract_items, list):
             logger.warning(
@@ -5900,8 +5910,10 @@ def _sync_capital_character_contracts(
     synced_contract_count = 0
     synced_item_count = 0
     synced_items_contract_ids: set[int] = set()
-
+    rate_limited = False
     for character_id in participant_character_ids:
+        if rate_limited:
+            break
         try:
             contracts = shared_client.fetch_character_contracts(
                 character_id=character_id
@@ -5916,7 +5928,7 @@ def _sync_capital_character_contracts(
                 character_id,
                 exc,
             )
-            continue
+            break
         except (ESITokenError, ESIForbiddenError) as exc:
             logger.debug(
                 _capital_log("Skipping personal contract sync for character %s: %s"),
@@ -6006,6 +6018,13 @@ def _sync_capital_character_contracts(
             except ESIUnmodifiedError:
                 synced_items_contract_ids.add(contract_id)
                 continue
+            except ESIRateLimitError as exc:
+                logger.warning(
+                    "ESI rate limit during contract item sync; resuming next cycle: %s",
+                    exc,
+                )
+                rate_limited = True
+                break
             except ESIClientError as exc:
                 if "404" in str(exc):
                     logger.debug(
@@ -6216,6 +6235,7 @@ def _auto_cancel_capital_orders_for_state_mismatch(
 
 
 @shared_task(
+    bind=True,
     autoretry_for=(Exception,),
     retry_kwargs={"max_retries": 3, "countdown": 10},
     rate_limit="500/m",
@@ -6223,7 +6243,7 @@ def _auto_cancel_capital_orders_for_state_mismatch(
     soft_time_limit=580,
 )
 @rate_limit_retry_task
-def process_capital_ship_orders():
+def process_capital_ship_orders(self):
     """Auto-advance capital ship orders from contracts and contract status."""
     logger.info(_capital_log("Starting capital order processing cycle."))
     try:
@@ -6665,6 +6685,7 @@ def process_capital_ship_orders():
 
 
 @shared_task(
+    bind=True,
     autoretry_for=(Exception,),
     retry_kwargs={"max_retries": 3, "countdown": 10},
     rate_limit="500/m",
@@ -6672,7 +6693,7 @@ def process_capital_ship_orders():
     soft_time_limit=580,
 )
 @rate_limit_retry_task
-def check_completed_material_exchange_contracts():
+def check_completed_material_exchange_contracts(self):
     """
     Check if corp contracts for approved sell orders have been completed.
     Update order status and send admin/webhook notifications when payment is verified.

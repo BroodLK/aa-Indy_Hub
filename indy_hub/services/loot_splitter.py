@@ -18,13 +18,13 @@ from allianceauth.eveonline.models import EveCharacter
 from allianceauth.services.hooks import get_extension_logger
 
 from ..utils.eve import get_type_name
+from ..utils.http import USER_AGENT
 from .fuzzwork import fetch_fuzzwork_prices
 
 logger = get_extension_logger(__name__)
 
 CACHE_TTL_KILLMAIL = 86400  # 24 hours
 CACHE_TTL_PRICE = 3600  # 1 hour
-DEFAULT_USER_AGENT = "AllianceAuth-IndyHub-LootSplitter/2.0.0"
 
 
 def _to_decimal(val: Any) -> Decimal:
@@ -383,7 +383,7 @@ def fetch_zkillboard_killmail(kill_url_or_id: str) -> dict[str, Any]:
 
     url = f"https://zkillboard.com/api/killID/{kill_id}/"
     headers = {
-        "User-Agent": DEFAULT_USER_AGENT,
+        "User-Agent": USER_AGENT,
         "Accept-Encoding": "gzip",
     }
 

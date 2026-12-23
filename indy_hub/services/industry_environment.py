@@ -18,7 +18,7 @@ from allianceauth.services.hooks import get_extension_logger
 # Local
 from indy_hub.services.asset_cache import get_corp_assets_cached
 from indy_hub.services.cache_utils import get_or_set_cache_with_lock
-from indy_hub.services.esi_client import shared_client
+from indy_hub.services.esi_client import run_operation, shared_client
 from indy_hub.utils.eve import get_corporation_name, get_type_name
 
 logger = get_extension_logger(__name__)
@@ -236,8 +236,7 @@ def _fetch_esi_industry_system_rows() -> list[dict]:
         operation = _resolve_operation("Industry", "get_industry_systems")
         if operation is not None:
             try:
-                result = operation()
-                payload = result.results() if hasattr(result, "results") else result
+                payload = run_operation(operation)
             except Exception as exc:
                 logger.debug("Industry.get_industry_systems failed: %s", exc)
 
@@ -271,8 +270,7 @@ def _fetch_esi_industry_facility_rows() -> list[dict]:
         operation = _resolve_operation("Industry", "get_industry_facilities")
         if operation is not None:
             try:
-                result = operation()
-                payload = result.results() if hasattr(result, "results") else result
+                payload = run_operation(operation)
             except Exception as exc:
                 logger.debug("Industry.get_industry_facilities failed: %s", exc)
 

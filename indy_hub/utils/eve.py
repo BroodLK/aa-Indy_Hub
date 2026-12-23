@@ -14,7 +14,6 @@ from django.core.exceptions import AppRegistryNotReady
 # Alliance Auth
 from allianceauth.eveonline.models import EveCharacter, EveCorporationInfo
 from allianceauth.services.hooks import get_extension_logger
-from esi.exceptions import ESIBucketLimitException, ESIErrorLimitException, HTTPError
 from esi.models import Token
 
 from ..services.esi_client import (
@@ -22,10 +21,10 @@ from ..services.esi_client import (
     ESIForbiddenError,
     ESIRateLimitError,
     ESITokenError,
-    rate_limit_wait_seconds,
+    get_retry_after_seconds,
     shared_client,
 )
-from ..services.providers import esi_provider
+from ..services.sde_lookup import get_station_name
 
 if getattr(settings, "configured", False) and "eve_sde" in getattr(
     settings, "INSTALLED_APPS", ()
@@ -88,86 +87,14 @@ def _schedule_structure_rate_limit_pause(duration: float | None) -> None:
     _STRUCTURE_LOOKUP_PAUSE_UNTIL = max(_STRUCTURE_LOOKUP_PAUSE_UNTIL, resume_at)
 
 
-def _wait_for_structure_rate_limit_window() -> None:
-    """Sleep until the recorded rate limit pause elapses, if necessary."""
+def _structure_lookups_paused() -> bool:
+    """Return True while ESI's rate limit window is still open.
 
-    remaining = _STRUCTURE_LOOKUP_PAUSE_UNTIL - time.monotonic()
-    if remaining > 0:
-        logger.info(
-            "Throttling structure lookups for %.1fs to respect ESI rate limit",
-            remaining,
-        )
-        time.sleep(remaining)
+    Callers skip the lookup instead of sleeping: location names are resolved
+    from web requests too, and unresolved names are retried later.
+    """
 
-
-def _rate_limited_public_results(
-    operation,
-    *,
-    description: str,
-    max_attempts: int = 3,
-):
-    """Perform a public ESI operation honouring the shared rate limit pause."""
-
-    last_response = None
-    for attempt in range(1, max_attempts + 1):
-        _wait_for_structure_rate_limit_window()
-
-        try:
-            payload, response = operation.results(
-                use_etag=False,
-                return_response=True,
-            )
-            return payload, response
-        except (ESIErrorLimitException, ESIBucketLimitException) as exc:
-            sleep_for = getattr(exc, "reset", None) or shared_client.backoff_factor * (
-                2 ** (attempt - 1)
-            )
-            _schedule_structure_rate_limit_pause(sleep_for)
-            if attempt >= max_attempts:
-                break
-            continue
-        except HTTPError as exc:
-            response = getattr(exc, "response", None)
-            last_response = response
-            status_code = getattr(exc, "status_code", None)
-            if status_code == 420:
-                sleep_for, remaining = rate_limit_wait_seconds(
-                    exc, shared_client.backoff_factor * (2 ** (attempt - 1))
-                )
-                logger.warning(
-                    "ESI rate limit reached for %s (public), attempt %s/%s (remaining=%s).",
-                    description,
-                    attempt,
-                    max_attempts,
-                    remaining,
-                )
-                _schedule_structure_rate_limit_pause(sleep_for)
-                if attempt >= max_attempts:
-                    break
-                continue
-            return None, response
-        except Exception as exc:  # pragma: no cover - defensive
-            if attempt >= max_attempts:
-                logger.debug(
-                    "Public lookup %s failed on attempt %s/%s: %s",
-                    description,
-                    attempt,
-                    max_attempts,
-                    exc,
-                )
-                break
-            sleep_for = shared_client.backoff_factor * (2 ** (attempt - 1))
-            logger.warning(
-                "Public lookup error for %s, retry %s/%s in %.1fs",
-                description,
-                attempt,
-                max_attempts,
-                sleep_for,
-            )
-            time.sleep(sleep_for)
-            continue
-
-    return None, last_response
+    return time.monotonic() < _STRUCTURE_LOOKUP_PAUSE_UNTIL
 
 
 def reset_forbidden_structure_lookup_cache() -> None:
@@ -674,34 +601,7 @@ def resolve_location_name(
     is_station = is_station_id(structure_id)
     attempted_characters: set[int] = set()
     remaining_attempts = _MAX_STRUCTURE_LOOKUPS
-
-    def _extract_public_name(payload) -> str | None:
-        if isinstance(payload, list):
-            if not payload:
-                return None
-            payload = payload[0]
-        if isinstance(payload, Mapping):
-            value = payload.get("name")
-            return str(value) if value else None
-        if payload is not None:
-            value = getattr(payload, "name", None)
-            return str(value) if value else None
-        return None
-
-    def _get_universe_operation(op_name: str, **kwargs):
-        universe_client = getattr(esi_provider.client, "Universe", None)
-        if universe_client is None:
-            return None
-        operation = getattr(universe_client, op_name, None)
-        if operation is None:
-            camel = "".join(part.capitalize() for part in op_name.split("_"))
-            operation = getattr(universe_client, camel, None)
-        if operation is None:
-            return None
-        try:
-            return operation(**kwargs)
-        except TypeError:
-            return None
+    rate_limited = False
 
     def try_structure_lookup(
         candidate_character_id: int | None,
@@ -709,7 +609,7 @@ def resolve_location_name(
         invalidate_owner: bool = False,
         invalidate_fallback: bool = False,
     ) -> str | None:
-        nonlocal remaining_attempts
+        nonlocal rate_limited, remaining_attempts
         if not candidate_character_id or remaining_attempts <= 0:
             return None
 
@@ -723,10 +623,13 @@ def resolve_location_name(
         if candidate_character_id in attempted_characters:
             return None
 
+        if _structure_lookups_paused():
+            rate_limited = True
+            remaining_attempts = 0
+            return None
+
         attempted_characters.add(candidate_character_id)
         remaining_attempts -= 1
-
-        _wait_for_structure_rate_limit_window()
 
         try:
             return shared_client.fetch_structure_name(
@@ -756,9 +659,9 @@ def resolve_location_name(
                 _invalidate_structure_scope_token_cache()
             return None
         except ESIRateLimitError as exc:
-            pause = exc.retry_after or shared_client.backoff_factor * (
-                2 ** max(len(attempted_characters) - 1, 0)
-            )
+            pause = get_retry_after_seconds(exc)
+            rate_limited = True
+            remaining_attempts = 0
             _schedule_structure_rate_limit_pause(pause)
             logger.warning(
                 "ESI rate limit reached while fetching structure %s via %s (remaining=%s). Pausing for %.1fs",
@@ -802,22 +705,21 @@ def resolve_location_name(
                     name = result
                     break
 
-    if allow_public and not name:
-        if not is_station:
-            if structure_id <= 2_147_483_647:
-                public_names = shared_client.resolve_ids_to_names([structure_id])
-                name = public_names.get(structure_id)
-        else:
-            operation = _get_universe_operation(
-                "get_universe_stations_station_id",
-                station_id=structure_id,
-            )
-            if operation is not None:
-                payload, response = _rate_limited_public_results(
-                    operation,
-                    description=f"/universe/stations/{structure_id}/",
-                )
-                name = _extract_public_name(payload)
+    if is_station and not name:
+        name = get_station_name(structure_id)
+
+    # Only reached for stations newer than the local SDE; player structures
+    # cannot be resolved without a token.
+    if is_station and allow_public and not name and not _structure_lookups_paused():
+        try:
+            name = shared_client.resolve_ids_to_names([structure_id]).get(structure_id)
+        except ESIRateLimitError as exc:
+            rate_limited = True
+            _schedule_structure_rate_limit_pause(get_retry_after_seconds(exc))
+
+    if not name and rate_limited:
+        # Do not remember a placeholder caused by a temporary limit.
+        return placeholder_value
 
     if not name:
         name = placeholder_value

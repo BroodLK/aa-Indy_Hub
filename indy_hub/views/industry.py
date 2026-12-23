@@ -110,7 +110,6 @@ MANUFACTURING_ACTIVITY_IDS = {1}
 RESEARCH_ACTIVITY_IDS = {3, 4, 5, 8}
 REACTION_ACTIVITY_IDS = {9, 11}
 
-_SKILLS_OPERATION_UNAVAILABLE = False
 
 if "eve_sde" in getattr(settings, "INSTALLED_APPS", ()):  # pragma: no branch
     try:  # pragma: no cover - Eve SDE optional
@@ -235,95 +234,6 @@ CRAFT_MATERIAL_RIG_BONUS_BY_KEY: dict[str, float] = {
     str(rig.get("key")): float(rig.get("material_bonus") or 0.0)
     for rig in CRAFT_MATERIAL_RIG_CATALOG
 }
-
-try:
-    # Alliance Auth
-    from esi.exceptions import HTTPNotModified
-except ImportError:  # pragma: no cover - older django-esi
-    HTTPNotModified = None
-
-
-def _fetch_character_skill_levels(
-    character_id: int,
-    *,
-    force_refresh: bool = False,
-) -> dict[int, dict[str, int]]:
-    global _SKILLS_OPERATION_UNAVAILABLE
-    if _SKILLS_OPERATION_UNAVAILABLE:
-        raise ESIUnmodifiedError("ESI skills operation unavailable")
-    token = Token.get_token(character_id, SKILLS_SCOPE)
-    client = shared_client.client
-    skills_resource = getattr(client, "Skills", None)
-    operation_fn = None
-    if skills_resource is not None:
-        operation_fn = getattr(
-            skills_resource,
-            "get_characters_character_id_skills",
-            None,
-        ) or getattr(skills_resource, "GetCharactersCharacterIdSkills", None)
-    if operation_fn is None:
-        character_resource = client.Character
-        operation_fn = getattr(
-            character_resource,
-            "get_characters_character_id_skills",
-            None,
-        ) or getattr(character_resource, "GetCharactersCharacterIdSkills", None)
-    if not callable(operation_fn):
-        _SKILLS_OPERATION_UNAVAILABLE = True
-        raise ESIUnmodifiedError("ESI skills operation unavailable")
-    try:
-        request_kwargs = {"If-None-Match": ""} if force_refresh else {}
-        result_obj = operation_fn(
-            character_id=character_id,
-            token=token,
-            **request_kwargs,
-        )
-        payload = result_obj.results()
-    except HTTPNotModified:
-        # 304 means data hasn't changed. Try to get cached data from django-esi.
-        try:
-            result_obj = operation_fn(
-                character_id=character_id,
-                token=token,
-                **request_kwargs,
-            )
-            payload = result_obj.results(use_cache=True)
-        except Exception as cache_exc:
-            logger.debug(
-                "Failed to retrieve cached skills for character %s after 304: %s",
-                character_id,
-                cache_exc,
-            )
-            raise ESIUnmodifiedError(
-                "ESI skills not modified and no cache available"
-            ) from cache_exc
-    except Exception as exc:
-        exc_text = str(exc)
-        if "GetCharactersCharacterIdSkills" in exc_text and "not found" in exc_text:
-            _SKILLS_OPERATION_UNAVAILABLE = True
-            raise ESIUnmodifiedError("ESI skills operation unavailable") from exc
-        if "is not of type 'string'" in exc_text:
-            access_token = token.valid_access_token()
-            request_kwargs = {"If-None-Match": ""} if force_refresh else {}
-            payload = operation_fn(
-                character_id=character_id,
-                token=access_token,
-                **request_kwargs,
-            ).results()
-        else:
-            raise
-    skills = payload.get("skills", []) if payload else []
-    levels: dict[int, dict[str, int]] = {}
-    for skill in skills:
-        if not isinstance(skill, dict):
-            continue
-        skill_id = skill.get("skill_id")
-        if not skill_id:
-            continue
-        active_level = int(skill.get("active_skill_level") or 0)
-        trained_level = int(skill.get("trained_skill_level") or 0)
-        levels[int(skill_id)] = {"active": active_level, "trained": trained_level}
-    return levels
 
 
 def _update_skill_snapshot(
@@ -477,10 +387,7 @@ def _build_slot_overview_rows(
         if refresh_skills and not skills_missing:
             if snapshot is None:
                 try:
-                    levels = _fetch_character_skill_levels(
-                        character_id,
-                        force_refresh=True,
-                    )
+                    levels = shared_client.fetch_character_skill_levels(character_id)
                     snapshot = _update_skill_snapshot(user, character_id, levels)
                 except ESIUnmodifiedError:
                     skills_missing = True
@@ -495,7 +402,7 @@ def _build_slot_overview_rows(
                     skills_missing = True
             elif _skill_snapshot_stale(snapshot):
                 try:
-                    levels = _fetch_character_skill_levels(character_id)
+                    levels = shared_client.fetch_character_skill_levels(character_id)
                     snapshot = _update_skill_snapshot(user, character_id, levels)
                 except ESIUnmodifiedError:
                     pass
@@ -1455,13 +1362,11 @@ def personnal_bp_list(request, scope="character"):
         # Fetch allowed type IDs for the selected activities
         id_list = ",".join(str(i) for i in filter_ids)
         with connection.cursor() as cursor:
-            cursor.execute(
-                f"""
+            cursor.execute(f"""
                 SELECT DISTINCT eve_type_id
                 FROM indy_hub_sdeindustryactivityproduct
                 WHERE activity_id IN ({id_list})
-                """
-            )
+                """)
             allowed_type_ids = [row[0] for row in cursor.fetchall()]
         owner_kind_filter = (
             Blueprint.OwnerKind.CORPORATION

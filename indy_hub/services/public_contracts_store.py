@@ -20,11 +20,12 @@ from allianceauth.services.hooks import get_extension_logger
 # AA Example App
 # Local
 from indy_hub.models import PublicJitaContract, PublicJitaContractItem
+from indy_hub.services.esi_client import ESIRateLimitError
 from indy_hub.services.public_contracts import (
     PUBLIC_BPC_OFFERS_CACHE_TTL_SECONDS,
     PublicContractsError,
     _fetch_public_contract_items_cached,
-    _fetch_public_contract_page_cached,
+    _fetch_public_contracts_cached,
     _is_jita_contract,
     _parse_esi_datetime,
     _resolve_operation,
@@ -77,10 +78,7 @@ def _is_candidate_contract(contract: dict, now: timezone.datetime) -> bool:
     return _is_jita_contract(contract)
 
 
-def _collect_candidate_contracts(
-    *,
-    max_pages: int,
-) -> tuple[dict[int, dict[str, Any]], dict[str, int]]:
+def _collect_candidate_contracts() -> tuple[dict[int, dict[str, Any]], dict[str, int]]:
     operation = _resolve_operation("Contracts", "get_contracts_public_region_id")
     if not callable(operation):
         raise PublicContractsError("Contracts public region operation is unavailable")
@@ -88,47 +86,17 @@ def _collect_candidate_contracts(
     now = timezone.now()
     candidates: dict[int, dict[str, Any]] = {}
     stats = {
-        "pages_scanned": 0,
         "rows_scanned": 0,
         "rows_matched": 0,
     }
-    empty_pages_seen = 0
-    no_progress_pages = 0
 
-    for page in range(1, max(1, int(max_pages)) + 1):
-        payload = _fetch_public_contract_page_cached(
-            get_public_contracts=operation,
-            page=page,
-        )
-        if not payload:
-            empty_pages_seen += 1
-            if page == 1:
-                break
-            if empty_pages_seen >= 2:
-                break
+    for row in _fetch_public_contracts_cached(get_public_contracts=operation):
+        stats["rows_scanned"] += 1
+        contract_id = _to_int(_row_value(row, "contract_id"), 0)
+        if contract_id <= 0 or not _is_candidate_contract(row, now):
             continue
-
-        stats["pages_scanned"] += 1
-        empty_pages_seen = 0
-        matched_before_page = len(candidates)
-        for row in payload:
-            stats["rows_scanned"] += 1
-            if not isinstance(row, dict):
-                continue
-            contract_id = _to_int(_row_value(row, "contract_id"), 0)
-            if contract_id <= 0:
-                continue
-            if not _is_candidate_contract(row, now):
-                continue
-            stats["rows_matched"] += 1
-            candidates[contract_id] = row
-
-        if len(candidates) == matched_before_page:
-            no_progress_pages += 1
-            if no_progress_pages >= 2:
-                break
-        else:
-            no_progress_pages = 0
+        stats["rows_matched"] += 1
+        candidates[contract_id] = row
 
     return candidates, stats
 
@@ -271,12 +239,23 @@ def _sync_contract_items(*, contract_ids: list[int]) -> tuple[int, int, int]:
     contracts_with_items_synced = 0
     item_sync_failures = 0
 
+    # A contract's items never change, so each contract is fetched only once.
+    already_synced = set(
+        PublicJitaContractItem.objects.filter(contract_id__in=contract_ids).values_list(
+            "contract_id", flat=True
+        )
+    )
+
     for contract_id in contract_ids:
+        if contract_id in already_synced:
+            continue
         try:
             items_payload = _fetch_public_contract_items_cached(
                 get_public_contract_items=operation,
                 contract_id=int(contract_id),
             )
+        except ESIRateLimitError:
+            raise
         except Exception as exc:
             item_sync_failures += 1
             logger.debug(
@@ -332,7 +311,11 @@ def sync_public_jita_contract_cache(
     force: bool = False,
     max_pages: int = 2000,
 ) -> dict[str, Any]:
-    """Sync public Jita contracts into DB cache."""
+    """Sync public Jita contracts into DB cache.
+
+    ``max_pages`` is accepted for existing schedules but has no effect: one ESI
+    call already returns every page.
+    """
     now = timezone.now()
     rate_limited_result = _build_rate_limited_result(now=now)
     if rate_limited_result is not None:
@@ -357,7 +340,7 @@ def sync_public_jita_contract_cache(
                 "max_pages": int(max_pages),
             }
 
-        candidate_rows, stats = _collect_candidate_contracts(max_pages=max_pages)
+        candidate_rows, stats = _collect_candidate_contracts()
         candidate_ids = sorted(candidate_rows.keys())
 
         created_count = 0
@@ -401,7 +384,6 @@ def sync_public_jita_contract_cache(
         meta = {
             "ok": True,
             "synced_at": timezone.now().isoformat(),
-            "pages_scanned": int(stats.get("pages_scanned") or 0),
             "rows_scanned": int(stats.get("rows_scanned") or 0),
             "rows_matched": int(stats.get("rows_matched") or 0),
             "contracts_seen": len(candidate_ids),

@@ -111,6 +111,7 @@ def _me_sell_assets_progress_key(user_id: int) -> str:
 
 
 @shared_task(
+    bind=True,
     autoretry_for=(Exception,),
     retry_kwargs={"max_retries": 3, "countdown": 5},
     rate_limit="100/m",
@@ -119,7 +120,7 @@ def _me_sell_assets_progress_key(user_id: int) -> str:
 )
 @rate_limit_retry_task
 def refresh_corp_assets_cached(
-    corporation_id: int, director_character_id: int | None = None
+    self, corporation_id: int, director_character_id: int | None = None
 ) -> None:
     """Refresh corp assets cache and structure names for a given corporation.
 
@@ -250,6 +251,7 @@ def refresh_corp_assets_cached(
 
 
 @shared_task(
+    bind=True,
     autoretry_for=(Exception,),
     retry_kwargs={"max_retries": 3, "countdown": 5},
     rate_limit="100/m",
@@ -257,7 +259,7 @@ def refresh_corp_assets_cached(
     soft_time_limit=280,
 )
 @rate_limit_retry_task
-def refresh_material_exchange_sell_user_assets(user_id: int) -> None:
+def refresh_material_exchange_sell_user_assets(self, user_id: int) -> None:
     """Refresh CachedCharacterAsset for all of a user's characters, tracking progress.
 
     Progress is stored in the Django cache and consumed by the sell page.
@@ -370,7 +372,6 @@ def refresh_material_exchange_sell_user_assets(user_id: int) -> None:
 
             assets = shared_client.fetch_character_assets(
                 character_id=int(character_id),
-                force_refresh=True,
             )
         except ESIRateLimitError as exc:
             delay = get_retry_after_seconds(exc)

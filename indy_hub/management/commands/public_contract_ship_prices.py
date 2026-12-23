@@ -11,7 +11,12 @@ class Command(BaseCommand):
     help = "Print ship prices from public contracts in F9-FUV, LXQ2-T and 9WVY-F."
 
     def add_arguments(self, parser):
-        parser.add_argument("--max-pages", type=int, default=2000)
+        parser.add_argument(
+            "--max-pages",
+            type=int,
+            default=2000,
+            help="Deprecated, no effect: ESI returns every page in one call.",
+        )
         parser.add_argument("--character-id", type=int, default=0)
 
     def handle(self, *args, **options):
